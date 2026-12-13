@@ -163,6 +163,10 @@ function applyWindowSize(win) {
   // a desktop-width innerWidth. Absent for every other identity.
   const layoutWidth = ChromeUtils.camouGetInt("window.layoutWidth");
   const fixedWidth = !!(layoutWidth && innerWidth && layoutWidth !== innerWidth);
+  // HeroFox: the same for the height, so a phone window can keep room under the
+  // page instead of ending exactly at its bottom edge.
+  const layoutHeight = ChromeUtils.camouGetInt("window.layoutHeight");
+  const fixedHeight = !!(layoutHeight && innerHeight && layoutHeight !== innerHeight);
   if (!(outerWidth || outerHeight || innerWidth || innerHeight)) {
     return;
   }
@@ -193,8 +197,8 @@ function applyWindowSize(win) {
         : innerWidth
           ? Math.round(innerWidth + start.left - client.width)
           : outerWidth ? outerWidth - win.outerWidth : 0,
-      innerHeight
-        ? Math.round(innerHeight + start.top - newTabToolbar() - client.height)
+      (layoutHeight || innerHeight)
+        ? Math.round((layoutHeight || innerHeight) + start.top - newTabToolbar() - client.height)
         : outerHeight ? outerHeight - win.outerHeight : 0,
     ];
   };
@@ -207,7 +211,7 @@ function applyWindowSize(win) {
   let pin = null;
   const unpin = () => {
     // A phone's page stays pinned inside its wider window for the window's whole life.
-    if (fixedWidth) {
+    if (fixedWidth || fixedHeight) {
       return;
     }
     if (pin && !misfit().some(Boolean)) {
