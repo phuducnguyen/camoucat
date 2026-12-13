@@ -28,7 +28,7 @@ CAMOUCORE = os.environ.get("CAMOUCORE_DIR")
 pytestmark = pytest.mark.skipif(not CAMOUCORE, reason="set CAMOUCORE_DIR to a camoucore checkout")
 
 TAG = "v999.0.0-beta.1"
-WRAPPER_PATHS = ("pyproject.toml", "README.md", "camoufox", release.PIN_PACKAGE, release.NPM_DIR)
+WRAPPER_PATHS = ("README.md", "packages/camoucat")
 
 
 def _run(cmd, **kw):
@@ -45,7 +45,7 @@ def stamped(tmp_path_factory) -> Path:
     for rel in tracked:
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(REPO_ROOT / rel, root / rel)
-    release.stamp_checkout(TAG, "0.0.0", "0.0.0", "daijro/camoufox", root)
+    release.stamp_checkout(TAG, "0.0.0", "0.0.0", "daijro/camoucat", root)
     return root
 
 
@@ -91,8 +91,8 @@ def test_the_python_wrapper_is_camoucores_launcher(installed, tmp_path):
     venv, _ = installed
     print(_check(venv, cwd=tmp_path).stdout)
     probe = _run([venv / "bin" / "python", "-c",
-                  "import json, camoufox.sync_api as a, camoucore.camoufox.sync_api as b\n"
-                  "from camoucore.camoufox import browser_pin\n"
+                  "import json, camoufox.sync_api as a, camoucore.camoucat.sync_api as b\n"
+                  "from camoucore.camoucat import browser_pin\n"
                   "print(json.dumps([a is b, str(browser_pin.pin_file()), browser_pin.load_pin().tag]))"],
                  cwd=tmp_path).stdout
     same, pin_file, tag = json.loads(probe)
