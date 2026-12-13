@@ -22,15 +22,27 @@ index 095b2f6fd4..bb0c62cd48 100644
  
  #include <inttypes.h>
  #include <stdio.h>
-@@ -3753,6 +3754,10 @@ nsresult nsGlobalWindowInner::GetInnerHeight(CallerType aCallerType,
+@@ -3753,12 +3754,22 @@ nsresult nsGlobalWindowInner::GetInnerHeight(CallerType aCallerType,
  
  int32_t nsGlobalWindowInner::GetOuterWidth(CallerType aCallerType,
                                             ErrorResult& aError) {
-+  // Camoufox: window size is not read from MaskConfig. CamoufoxWindow.sys.mjs
-+  // sizes the real content area to the identity's innerWidth/innerHeight, so
-+  // the real values are the identity's in the window it sized, and every other
-+  // window (an iframe, a popup) reports its own size as in stock.
++  // HeroFox: a phone's real window is wider than its page so the browser
++  // chrome stays usable; the page must still read the phone's outer size.
++  if (auto value = MaskConfig::GetUint32("window.outerWidth");
++      value && *value > 0) {
++    return static_cast<int32_t>(*value);
++  }
    FORWARD_TO_OUTER_OR_THROW(GetOuterWidthOuter, (aCallerType, aError), aError,
+                             0);
+ }
+ 
+ int32_t nsGlobalWindowInner::GetOuterHeight(CallerType aCallerType,
+                                             ErrorResult& aError) {
++  if (auto value = MaskConfig::GetUint32("window.outerHeight");
++      value && *value > 0) {
++    return static_cast<int32_t>(*value);
++  }
+   FORWARD_TO_OUTER_OR_THROW(GetOuterHeightOuter, (aCallerType, aError), aError,
                              0);
  }
 @@ -3773,11 +3778,17 @@ double nsGlobalWindowInner::ScreenEdgeSlopY() const {

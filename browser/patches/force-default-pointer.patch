@@ -1,7 +1,7 @@
 diff --git a/layout/style/nsMediaFeatures.cpp b/layout/style/nsMediaFeatures.cpp
 --- a/layout/style/nsMediaFeatures.cpp
 +++ b/layout/style/nsMediaFeatures.cpp
-@@ -408,34 +433,41 @@ static PointerCapabilities GetPointerCapabilities(const Document* aDocument,
+@@ -408,34 +433,47 @@ static PointerCapabilities GetPointerCapabilities(const Document* aDocument,
      // that we don't need to care about ResistFingerprinting.
      if (bc->TouchEventsOverride() == dom::TouchEventsOverride::Enabled) {
        return PointerCapabilities::Coarse;
@@ -11,6 +11,12 @@ diff --git a/layout/style/nsMediaFeatures.cpp b/layout/style/nsMediaFeatures.cpp
    // The default value for Desktop is mouse-type pointer, and for Android
    // a coarse pointer.
 -  const PointerCapabilities kDefaultCapabilities =
++  // HeroFox: an Android identity is a phone, not a touchscreen desktop. Its principal pointer
++  // is coarse and hover is unavailable; maxTouchPoints only joins the any-pointer set.
++  if (MaskConfig::GetSpoofedOS() == MaskConfig::SpoofedOS::Android) {
++    return PointerCapabilities::Coarse;
++  }
++
  #ifdef ANDROID
 -      PointerCapabilities::Coarse;
 +  return PointerCapabilities::Coarse;

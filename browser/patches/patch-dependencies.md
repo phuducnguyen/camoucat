@@ -19,7 +19,9 @@ for process-wide decisions only (`font-hijacker.patch`'s bundled fonts, the
 WebRTC host socket's port range in `webrtc-ip-spoofing.patch`); anything a page
 can observe asks `NavigatorManager::GetSpoofedOS()` (`navigator-spoofing.patch`)
 for its own context's OS, which is that context's `navigator.platform` when it
-set one and the launch's otherwise.
+set one and the launch's otherwise. A `Linux armv8*` platform is
+`SpoofedOS::Android`: it presents as Linux to pages but takes Android's system
+font, system-ui family and ephemeral-port range, not Ubuntu's.
 `scripts/copy-additions.sh` copies it into the source tree before any patch
 applies. A patch that calls MaskConfig from a directory whose `moz.build` does
 not already see `/camoucfg` must add `LOCAL_INCLUDES += ["/camoucfg"]` itself.
@@ -38,6 +40,7 @@ be listed there.
 | `font-system-fonts-css2.patch` | `navigator.platform`, `window.devicePixelRatio` |
 | `force-default-pointer.patch` | `navigator.maxTouchPoints` |
 | `geolocation-spoofing.patch` | `geolocation:*` |
+| `headless-claimed-screen.patch` | `screen.width`, `screen.height`, `screen.avail*` (headless reports the claimed screen, not a fixed 1366x768) |
 | `locale-spoofing.patch` | `locale:*`, `navigator.language` |
 | `media-codec-spoofing.patch` | `media:spoof_codecs` (bypasses `PDMFactory::Supports()` in `MP4Decoder`/`MatroskaDecoder` so `canPlayType()`/`isTypeSupported()` don't leak system codec libraries, and answers `decodingInfo()` to match) |
 | `media-device-spoofing.patch` | `mediaDevices:*` |
@@ -70,7 +73,9 @@ already set up, and do not add the include or `LOCAL_INCLUDES` themselves:
 | `system-ui-font-spoofing.patch` | `font-hijacker.patch` for `MaskConfig.hpp` in `gfx/thebes/gfxPlatformFontList.cpp` and `/camoucfg` in `gfx/thebes/moz.build` |
 | `touchscreen-fingerprint-spoofing.patch` | `navigator-spoofing.patch` for `MaskConfig.hpp` in `dom/base/Navigator.cpp` |
 | `font-list-spoofing.patch` | `anti-font-fingerprinting.patch` for `gfxFontGroup::mUserContextId` |
-| `timezone-spoofing.patch`, `webrtc-ip-spoofing.patch` | `audio-fingerprint-manager.patch` for `RoverfoxStorageManager.h` in `dom/base/nsGlobalWindowInner.cpp` |
+| `timezone-spoofing.patch`, `webrtc-ip-spoofing.patch` | `cross-process-storage.patch` for `RoverfoxStorageManager.h` in `dom/base/nsGlobalWindowInner.cpp` |
+| `font-system-fonts-css2.patch`, `system-ui-font-spoofing.patch`, `webrtc-ip-spoofing.patch` | `navigator-spoofing.patch` for `NavigatorManager::GetSpoofedOS()` |
+| `zzz-herofox-android.patch` | `font-system-fonts-css2.patch` for `GetSpoofedSystemFontForRFP` in `layout/base/nsLayoutUtils.cpp`; `screen-spoofing.patch` for `MaskConfig.hpp` in `layout/style/nsMediaFeatures.cpp` and the platform-aware `GetSpoofedScreenAvailSize` in `toolkit/components/resistfingerprinting/nsRFPService.cpp`; `zz-stock-cost-parity.patch` for the `MaskConfig::SpoofedOS` form of `GetSpoofedScreenAvailSize` and the refactored `nsScreen::GetAvailRect`; `system-ui-font-spoofing.patch` for `GetSystemUIFontFamilies` and its per-OS cache array |
 | `font-system-fonts-css2.patch`, `system-ui-font-spoofing.patch`, `webrtc-ip-spoofing.patch`, `zz-stock-cost-parity.patch` | `navigator-spoofing.patch` for `NavigatorManager::GetSpoofedOS()` |
 | `per-context-http-user-agent.patch` | `navigator-spoofing.patch` for `NavigatorManager::GetUserAgent()` (exported as `mozilla/dom/NavigatorManager.h`); `cross-process-storage.patch` for reading the context's value in the parent and worker processes |
 | `virtual-display-claimed-screen.patch` | `windows-keyboard.patch` for `/camoucfg` in `widget/gtk/moz.build` |
