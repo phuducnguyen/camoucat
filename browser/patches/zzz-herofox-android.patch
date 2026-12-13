@@ -20,17 +20,22 @@ diff --git a/layout/base/nsLayoutUtils.cpp b/layout/base/nsLayoutUtils.cpp
 diff --git a/layout/style/nsMediaFeatures.cpp b/layout/style/nsMediaFeatures.cpp
 --- a/layout/style/nsMediaFeatures.cpp
 +++ b/layout/style/nsMediaFeatures.cpp
-@@ -193,6 +193,14 @@
+@@ -193,6 +193,19 @@
    // introducing precision error from conversion to and from less-used
    // physical units like inches.
    nsPresContext* pc = aDocument->GetPresContext();
 +  // Camoufox: the launch config pins window.devicePixelRatio; the resolution
 +  // media feature (and (min-/max-)resolution, the dppx aliases) has to report
-+  // the same ratio or a detector sees the two disagree ("lied dpr"). Zoom is
-+  // applied the way nsGlobalWindowInner::GetDevicePixelRatio applies it.
++  // the same ratio or a detector sees the two disagree ("lied dpr"). The ratio
++  // is quantised to whole app units per device pixel, exactly as
++  // nsGlobalWindowInner::GetDevicePixelRatio does it.
 +  if (auto dpr = MaskConfig::GetDouble("window.devicePixelRatio");
 +      dpr && *dpr > 0) {
-+    return static_cast<float>(*dpr) / (pc ? pc->GetFullZoom() : 1.0f);
++    int32_t unzoomed = int32_t(float(AppUnitsPerCSSPixel()) / *dpr + 0.5f);
++    if (unzoomed < 1) unzoomed = 1;
++    const float zoom = pc ? pc->GetFullZoom() : 1.0f;
++    return static_cast<float>(AppUnitsPerCSSPixel()) /
++           static_cast<float>(nsDeviceContext::ApplyFullZoomToAPD(unzoomed, zoom));
 +  }
    if (!pc) {
      return 1.;
