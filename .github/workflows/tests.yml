@@ -363,6 +363,11 @@ jobs:
       - name: Synthesized input goes through one chokepoint
         run: python3 browser/scripts/check-input-dispatch.py
 
+      - name: Patch headers agree with their hunks
+        # A wrong hunk count applies a patch at the wrong place and only fails
+        # hours later in an unrelated compile error.
+        run: python3 browser/scripts/check-patches.py
+
       - name: Windows CRT math is bit-exact
         # Checks that the tables are what gen-ucrt-math-tables.py generates,
         # builds browser/additions/js/src/builtin/UcrtMath*.c on their own and

@@ -10,6 +10,7 @@ Run:
 """
 
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -41,6 +42,21 @@ def reset_to_unpatched():
 
     print("Resetting to unpatched state...")
     run('git reset --hard unpatched && ./mach clobber && git clean -fdx')
+
+
+def patch_targets(patch_file):
+    """The tree paths a unified diff writes, from its ---/+++ headers."""
+    targets = set()
+    with open(patch_file, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            if not line.startswith(('--- ', '+++ ')):
+                continue
+            name = line[4:].split('\t')[0].strip()
+            if name.startswith('"') and name.endswith('"'):
+                name = name[1:-1].encode().decode('unicode_escape', 'replace')
+            if name[:2] in ('a/', 'b/') and name[2:] != '/dev/null':
+                targets.add(name[2:])
+    return sorted(targets)
 
 
 @dataclass
@@ -103,36 +119,48 @@ class Patcher:
         # Record time before applying so we only detect .rej files from this patch
         start_time = time.time()
 
-        # Apply patch interactively - don't capture stdout/stderr at all
-        # This allows prompts to show immediately and user can respond
         # --forward flag: skip patches that appear to be already applied
         # --binary flag: preserve line endings (helps with CRLF vs LF differences)
         # -l flag: ignore whitespace differences
-        result = subprocess.run(
-            ['patch', '-p1', '--forward', '-l', '--binary', '-i', patch_file],
-            stdin=sys.stdin,
-            stdout=sys.stdout,
-            stderr=sys.stderr,
-            text=True
-        )
+        # --batch only when nothing can answer a prompt: a missing file must fail
+        # the build, not wait on stdin forever in CI.
+        argv = ['patch', '-p1', '--forward', '-l', '--binary']
+        if not sys.stdin.isatty():
+            argv.append('--batch')
+        argv += ['-i', patch_file]
 
-        # After patch completes, search for any .rej files created during this patch
+        # Streamed (a prompt still shows on the inherited stdin), and read so a
+        # hunk that needed fuzz is caught: fuzz means the context did not match
+        # and the patch landed somewhere it was not written for.
+        fuzzed = []
+        proc = subprocess.Popen(argv, stdin=sys.stdin, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, bufsize=1)
+        for line in proc.stdout:
+            sys.stdout.write(line)
+            sys.stdout.flush()
+            m = re.search(r'Hunk #(\d+) succeeded at \d+.* with fuzz (\d+)', line)
+            if m:
+                fuzzed.append(f'hunk {m.group(1)} applied with fuzz {m.group(2)}')
+        proc.wait()
+
+        # Look for rejects only beside the files this patch names: the whole
+        # Firefox tree walked once per patch was minutes of nothing per build.
+        # A patch with no parsable header keeps the old full walk.
+        candidates = [f'{t}.rej' for t in patch_targets(patch_file)]
+        if not candidates:
+            for root, dirs, files in os.walk('.'):
+                candidates += [os.path.join(root, f) for f in files if f.endswith('.rej')]
         rejects = []
-        for root, dirs, files in os.walk('.'):
-            for file in files:
-                if file.endswith('.rej'):
-                    reject_path = os.path.join(root, file)
-                    if os.path.exists(reject_path):
-                        # Only include if created after this patch started
-                        if os.path.getmtime(reject_path) >= start_time:
-                            rejects.append(reject_path)
+        for reject_path in candidates:
+            if os.path.exists(reject_path) and os.path.getmtime(reject_path) >= start_time:
+                rejects.append(reject_path)
+                # Clean up so it does not interfere with the next patch.
+                os.remove(reject_path)
 
-        # Clean up .rej files so they don't interfere with subsequent patches
-        for rej in rejects:
-            os.remove(rej)
-
-        if result.returncode != 0:
-            rejects.append(f'patch exited with status {result.returncode}')
+        if proc.returncode != 0:
+            rejects.append(f'patch exited with status {proc.returncode}')
+        if fuzzed:
+            rejects.append('applied with fuzz: ' + ', '.join(fuzzed))
         return rejects
 
     def _write_mozconfig(self):
