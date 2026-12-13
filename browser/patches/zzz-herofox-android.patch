@@ -1,7 +1,7 @@
 diff --git a/layout/base/nsLayoutUtils.cpp b/layout/base/nsLayoutUtils.cpp
 --- a/layout/base/nsLayoutUtils.cpp
 +++ b/layout/base/nsLayoutUtils.cpp
-@@ -9930,4 +9930,15 @@
+@@ -9920,6 +9920,17 @@
      aStyle.systemFont = true;
      return;
    }
@@ -17,6 +17,8 @@ diff --git a/layout/base/nsLayoutUtils.cpp b/layout/base/nsLayoutUtils.cpp
 +    return;
 +  }
    if (aOS == MaskConfig::SpoofedOS::Linux) {
+     // A stock Ubuntu desktop: GTK interface font "Ubuntu 11" (11pt = 14.6667
+     // CSS px). Upstream's RFP value for Linux ("sans-serif" 15px) is what a
 diff --git a/layout/style/nsMediaFeatures.cpp b/layout/style/nsMediaFeatures.cpp
 --- a/layout/style/nsMediaFeatures.cpp
 +++ b/layout/style/nsMediaFeatures.cpp
