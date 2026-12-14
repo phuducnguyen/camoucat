@@ -20,7 +20,7 @@ What PASS means:
     * per-context SOCKS5 proxies load a page with the right credentials, each
       context's own, and a context with the wrong password loads nothing;
     * a launch with the wrong password loads nothing;
-    * the password is on no Camoufox process's command line and in no file of
+    * the password is on no Camoucat process's command line and in no file of
       the profile.
 
     python browser/tests/playwright/patches/socks5-proxy-auth.py
@@ -117,7 +117,7 @@ async def load(context) -> str:
         await page.close()
 
 
-def camoufox_processes(binary: Path):
+def camoucat_processes(binary: Path):
     for pid in os.listdir("/proc"):
         if not pid.isdigit():
             continue
@@ -132,7 +132,7 @@ def camoufox_processes(binary: Path):
 def leaks(binary: Path) -> list:
     """Where the password shows up: command lines, then profile files."""
     found, profiles = [], set()
-    for cmdline in camoufox_processes(binary):
+    for cmdline in camoucat_processes(binary):
         if any(PASSWORD.encode() in arg for arg in cmdline):
             found.append("command line")
         for flag, value in zip(cmdline, cmdline[1:]):
@@ -149,7 +149,7 @@ def leaks(binary: Path) -> list:
 
 
 async def main() -> int:
-    from camoufox.async_api import AsyncCamoufox
+    from camoucat.async_api import AsyncCamoucat
 
     binary = resolve_binary()
     proxy = AuthSocks5Proxy()
@@ -161,7 +161,7 @@ async def main() -> int:
     async def launch(password: str, contexts=()):
         launch_proxy = {"server": server, "username": USERS[0], "password": password}
         try:
-            async with AsyncCamoufox(proxy=launch_proxy, **options) as browser:
+            async with AsyncCamoucat(proxy=launch_proxy, **options) as browser:
                 results = {"launch": await load(await browser.new_context())}
                 for name, user, pw in contexts:
                     context = await browser.new_context(

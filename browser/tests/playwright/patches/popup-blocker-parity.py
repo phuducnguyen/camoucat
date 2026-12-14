@@ -9,7 +9,7 @@ nothing to wait for:
     const w = window.open('', '_blank');
     if (w) { w.close(); /* not a stock browser */ }
 
-Camoufox keeps the blocker on and lifts it for the docShell only while an
+Camoucat keeps the blocker on and lifts it for the docShell only while an
 explicit juggler Runtime.evaluate / Runtime.callFunction is on the stack
 (nsIDocShell.driverPopupsAllowed, patches/popup-blocker-parity.patch), so
 page.evaluate(() => window.open(...)) still works. The window is SYNCHRONOUS:
@@ -79,9 +79,9 @@ def serve():
 
 
 async def probe(binary, port):
-    from camoufox.async_api import AsyncCamoufox
+    from camoucat.async_api import AsyncCamoucat
 
-    async with AsyncCamoufox(headless=True, executable_path=str(binary),
+    async with AsyncCamoucat(headless=True, executable_path=str(binary),
                              i_know_what_im_doing=True) as browser:
         context = await browser.new_context()
         page = await context.new_page()

@@ -13,15 +13,21 @@ const helper = new Helper();
 
 // A page that loads in the parent process (about:config) has no frame tree
 // there until its window exists, which is after its load started. Keep each
-// such load's id for the frame that is made then.
-const parentProcessNavigations = new WeakMap();
+// such load's id for the frame that is made then, by browsing context id: a
+// map keyed by the docShell's JS object missed about one load in thirty on a
+// two-core machine, and the page's commit then carried no id, which the
+// driver reads as another navigation.
+const parentProcessNavigations = new Map();
 if (Services.appinfo.processType === Services.appinfo.PROCESS_TYPE_DEFAULT) {
   Services.obs.addObserver((docShell, topic, loadIdentifier) => {
-    parentProcessNavigations.set(docShell, helper.toProtocolNavigationId(loadIdentifier));
+    parentProcessNavigations.set(docShell.browsingContext.id, helper.toProtocolNavigationId(loadIdentifier));
   }, 'juggler-navigation-started-renderer');
+  Services.obs.addObserver(browsingContext => {
+    parentProcessNavigations.delete(browsingContext.id);
+  }, 'browsing-context-discarded');
 }
 
-// Camoufox: Playwright's InitScript constructor wraps every body it is given:
+// Camoucat: Playwright's InitScript constructor wraps every body it is given:
 //
 //   (() => {
 //         <source>
@@ -144,7 +150,7 @@ export class FrameTree {
     }
   }
 
-  // Camoufox: a page's initial about:blank exists before this FrameTree, so
+  // Camoucat: a page's initial about:blank exists before this FrameTree, so
   // _createFrame() gave it execution contexts while no init script was set,
   // and it never ran the context's. A driver that set_content()s it, without
   // navigating, read the launch identity (navigator.platform, appVersion) next
@@ -398,7 +404,7 @@ export class FrameTree {
     const docShell = browsingContext.docShell;
     if (docShell?.domWindow && docShell.QueryInterface(Ci.nsIWebNavigation).currentURI)
       frame._url = docShell.currentURI.spec;
-    frame._lastCommittedNavigationId = parentProcessNavigations.get(docShell) ?? null;
+    frame._lastCommittedNavigationId = parentProcessNavigations.get(browsingContext.id) ?? null;
     this.emit(FrameTree.Events.FrameAttached, frame);
     // Create execution context **after** reporting frame.
     // This is our protocol contract.
@@ -465,7 +471,7 @@ class Frame {
       parentFrame._children.add(this);
     }
 
-    // Camoufox: see _createIsolatedContext(). Held per frame because the master
+    // Camoucat: see _createIsolatedContext(). Held per frame because the master
     // sandbox is cached, and reset on every global object change.
     this._masterSandbox = null;
 
@@ -564,7 +570,7 @@ class Frame {
     };
   }
 
-  // Camoufox: a "god mode" sandbox in its own compartment, running with the
+  // Camoucat: a "god mode" sandbox in its own compartment, running with the
   // system principal so that chrome-gated WebIDL (Element.shadowRootUnl, added
   // by patches/shadow-root-bypass.patch behind Func="Document::IsCallerChromeOrAddon")
   // is reachable from evaluated code. Only used when `forceScopeAccess` is set;
@@ -589,14 +595,14 @@ class Frame {
   }
 
   _createIsolatedContext(name, useMaster = false) {
-    // Camoufox: run the default world as the page's own world -- upstream
+    // Camoucat: run the default world as the page's own world -- upstream
     // Playwright semantics, where evaluate() sees page globals and can hand back
     // real handles.
     //
     // This gives up the property the fork exists for: automation JS becomes
     // visible to the page again. It is here so the vendored Playwright
-    // conformance suite can run against upstream semantics (ci/pw_camoufox_plugin.py);
-    // it is not a scraping mode. Camoufox's own isolation is covered by
+    // conformance suite can run against upstream semantics (ci/pw_camoucat_plugin.py);
+    // it is not a scraping mode. Camoucat's own isolation is covered by
     // tests/playwright/patches/isolated-evaluate.py, which must keep running without it.
     if (!name && ChromeUtils.camouGetBool('disableWorldIsolation', false)) {
       const domWindow = this.domWindow();
@@ -625,7 +631,7 @@ class Frame {
         freshCompartment: isSystem,
       });
     }
-    // Camoufox: make the world's self-references mean the world's own global.
+    // Camoucat: make the world's self-references mean the world's own global.
     //
     // Without this they resolve through sandboxPrototype to the page's window,
     // so `window.x = 1` and `globalThis.x = 1` land in different places and only
@@ -665,7 +671,7 @@ class Frame {
       frameId: this.id(),
       name,
     });
-    // Camoufox: give the default world a main-world twin for the `mw:` escape
+    // Camoucat: give the default world a main-world twin for the `mw:` escape
     // hatch (Runtime.js). Only the default world gets one -- that is where
     // page.evaluate() lands; Playwright's own utility world has no business
     // reaching into the page.
@@ -689,7 +695,7 @@ class Frame {
       this._runtime.destroyExecutionContext(context);
     this._worldNameToContext.clear();
 
-    // Camoufox: release the master sandbox with the frame.
+    // Camoucat: release the master sandbox with the frame.
     //
     // This method came from upstream, which has no such field, so when
     // _masterSandbox was added only the navigation path (_onGlobalObjectCleared)
@@ -733,7 +739,7 @@ class Frame {
       this._runtime.destroyExecutionContext(context);
     this._worldNameToContext.clear();
 
-    // Camoufox: scope the default execution context to a sandbox so that
+    // Camoucat: scope the default execution context to a sandbox so that
     // page.evaluate() -- which Playwright routes to the world named '' -- runs
     // in its own compartment instead of the page's. Nothing the automation
     // evaluates is then reachable by page script, and page-installed traps
@@ -750,7 +756,7 @@ class Frame {
     // global means state written by evaluate() on one page is still there on
     // the next -- every other world starts empty per document.
     this._masterSandbox = null;
-    // Camoufox: open the window.setXxx() fingerprint setters for the init
+    // Camoucat: open the window.setXxx() fingerprint setters for the init
     // scripts below. A window is created sealed, so this is the only moment
     // they exist -- see nsGlobalWindowInner::CamouSettersSealed.
     const camouInnerWindowId = this.domWindow().windowGlobalChild.innerWindowId;
@@ -775,7 +781,7 @@ class Frame {
     // Trusting each setter to remove itself when called only ever covered the
     // setters a given fingerprint happened to set. A value the config left
     // alone (no timezone, no IPv6) left its setter sitting on window, and a
-    // launch that registers no init script at all -- Camoufox() +
+    // launch that registers no init script at all -- Camoucat() +
     // browser.new_page(), the documented default -- left all of them. Window
     // properties no other Firefox has are a sharper fingerprint than anything
     // they were hiding.
@@ -791,7 +797,7 @@ class Frame {
     this._updateJavaScriptDisabled();
   }
 
-  // Camoufox: the init-script half of _onGlobalObjectCleared(), for a document
+  // Camoucat: the init-script half of _onGlobalObjectCleared(), for a document
   // that already has its execution contexts. The setters open and close
   // around it in this one turn, so no page script sees them.
   _runInitScriptsOnCurrentDocument() {
@@ -810,7 +816,7 @@ class Frame {
     }
   }
 
-  // Camoufox: run an init script in the world it asked for.
+  // Camoucat: run an init script in the world it asked for.
   //
   // Init scripts land in the default world, which is a sandbox the page cannot
   // see -- so a script meant to patch what a *site* observes silently patched

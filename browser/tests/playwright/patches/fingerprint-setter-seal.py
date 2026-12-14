@@ -1,7 +1,7 @@
 """
 Verify that the per-context fingerprint setters are gone before page script runs.
 
-Camoufox applies a per-context fingerprint through a set of chrome-ish helpers
+Camoucat applies a per-context fingerprint through a set of chrome-ish helpers
 on window -- setNavigatorPlatform(), setTimezone(), setWebGLRenderer() and a
 dozen more. They are configuration API for the automation side: an init script
 calls them at document-start, and each one used to remove itself from window on
@@ -13,7 +13,7 @@ Self-removal only covered the setters that were actually called:
     it stayed on window -- setTimezone (no timezone configured) and
     setWebRTCIPv6 (never emitted at all) leaked on every single context;
   * a launch that registers no init script at all leaked all of them. That is
-    `Camoufox()` followed by `browser.new_page()`, the documented default --
+    `Camoucat()` followed by `browser.new_page()`, the documented default --
     there, fingerprints come from CAMOU_CONFIG in C++ and nothing ever touches
     a setter, so nothing ever self-destructed.
 
@@ -30,7 +30,7 @@ reports through document.title; page.evaluate() runs in the isolated world and
 is exactly the probe that cannot see this.
 
 Run against a specific build:
-    CAMOUFOX_EXECUTABLE_PATH=/path/to/camoufox-bin python browser/tests/playwright/patches/fingerprint-setter-seal.py
+    CAMOUCAT_EXECUTABLE_PATH=/path/to/camoucat-bin python browser/tests/playwright/patches/fingerprint-setter-seal.py
 
 What PASS means:
     * none of the setters is visible to page script, in the default
@@ -117,14 +117,14 @@ def probe(context, url):
 
 
 def main():
-    from camoufox.sync_api import Camoufox
-    from camoufox.fingerprints import generate_context_fingerprint
+    from camoucat.sync_api import Camoucat
+    from camoucat.fingerprints import generate_context_fingerprint
     from helpers import launch_kwargs
 
     httpd, url = serve()
     results = []
     try:
-        with Camoufox(**launch_kwargs()) as browser:
+        with Camoucat(**launch_kwargs()) as browser:
             # The documented default: no init script anywhere, fingerprints come
             # from CAMOU_CONFIG in C++. Nothing ever calls a setter here, so this
             # is the launch that used to leak all of them.

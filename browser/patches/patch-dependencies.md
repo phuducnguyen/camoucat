@@ -11,7 +11,7 @@ compile.
 ## camoucfg (MaskConfig)
 
 `additions/camoucfg/MaskConfig.hpp` reads the spoofing config (`CAMOU_CONFIG` /
-`camoufox.cfg`) through `MaskConfig::GetBool()`, `GetString()`, `GetUint32()`
+`camoucat.cfg`) through `MaskConfig::GetBool()`, `GetString()`, `GetUint32()`
 and friends. `GetBool()` is false for an unset key; `GetOptionalBool()` is for
 the rare caller that must tell unset from false. `SpoofedOSFor()` is the one
 reading of a `navigator.platform` as an OS. `GetSpoofedOS()` is the launch's,
@@ -38,6 +38,7 @@ be listed there.
 | `font-system-fonts-css2.patch` | `navigator.platform`, `window.devicePixelRatio` |
 | `force-default-pointer.patch` | `navigator.maxTouchPoints` |
 | `geolocation-spoofing.patch` | `geolocation:*` |
+| `headless-claimed-screen.patch` | `screen.width`, `screen.height`, `screen.avail*` (headless reports the claimed screen, not a fixed 1366x768) |
 | `locale-spoofing.patch` | `locale:*`, `navigator.language` |
 | `media-codec-spoofing.patch` | `media:spoof_codecs` (bypasses `PDMFactory::Supports()` in `MP4Decoder`/`MatroskaDecoder` so `canPlayType()`/`isTypeSupported()` don't leak system codec libraries, and answers `decodingInfo()` to match) |
 | `media-device-spoofing.patch` | `mediaDevices:*` |

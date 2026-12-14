@@ -39,7 +39,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from helpers import resolve_binary  # noqa: E402
 
-INSIDE = "CAMOUFOX_IPV4_ONLY_GUARD_NETNS"
+INSIDE = "CAMOUCAT_IPV4_ONLY_GUARD_NETNS"
 V4, V6 = "10.77.0.1", "fd77::1"
 FILES = {
     "hosts": f"127.0.0.1 localhost\n::1 localhost\n{V4} dual.test\n{V6} dual.test\n{V6} v6only.test\n",
@@ -126,10 +126,10 @@ class DualStackServer(http.server.ThreadingHTTPServer):
 
 
 async def probe(port: int, ipv4_only: bool) -> dict:
-    from camoufox.async_api import AsyncCamoufox
+    from camoucat.async_api import AsyncCamoucat
 
     config = {"network:ipv4Only": True} if ipv4_only else {}
-    async with AsyncCamoufox(headless=True, config=config, i_know_what_im_doing=True,
+    async with AsyncCamoucat(headless=True, config=config, i_know_what_im_doing=True,
                              firefox_user_prefs={"media.peerconnection.ice.obfuscate_host_addresses": False},
                              executable_path=str(resolve_binary())) as browser:
         page = await browser.new_page()

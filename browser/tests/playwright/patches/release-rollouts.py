@@ -1,14 +1,14 @@
 r"""
 Firefox's 100% release rollouts are on, as in stock Firefox.
 
-Stock Firefox on the release channel gets its rollouts from Nimbus; Camoufox's
+Stock Firefox on the release channel gets its rollouts from Nimbus; Camoucat's
 update channel is "default", which no rollout targets, so it ran without them.
 compression-dictionaries-rollout-153-release turns on HTTP
 compression dictionaries for every release profile: a server that sends
 Use-As-Dictionary gets Available-Dictionary and dcb/dcz back from stock, and a
 page reads <link>.relList.supports("compression-dictionary") as true (false
 without it; HTMLLinkElement.cpp keys the supported rel set on
-network.http.dictionaries.enable). camoufox.cfg now sets the rollouts' prefs as
+network.http.dictionaries.enable). camoucat.cfg now sets the rollouts' prefs as
 defaults.
 
 The guard also has a dictionary used, over HTTPS: the request for a resource a
@@ -81,10 +81,10 @@ def dictionary_server(tmp: Path):
 
 def use_dictionary(config: dict, tmp: Path):
     """relList support, and the headers of the request a stored dictionary matches."""
-    from camoufox.sync_api import Camoufox
+    from camoucat.sync_api import Camoucat
 
     url, targets = dictionary_server(tmp)
-    with Camoufox(**launch_kwargs(os="linux", config=config, i_know_what_im_doing=True)) as browser:
+    with Camoucat(**launch_kwargs(os="linux", config=config, i_know_what_im_doing=True)) as browser:
         page = browser.new_page(ignore_https_errors=True)
         page.goto(url)
         supports = page.evaluate(

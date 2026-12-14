@@ -1,12 +1,12 @@
 """
-Verify the `addons` config is installed once per launch (CamoufoxWindow.sys.mjs).
+Verify the `addons` config is installed once per launch (CamoucatWindow.sys.mjs).
 
-CamoufoxWindow.sys.mjs installs the `addons` entries (uBlock Origin by default)
+CamoucatWindow.sys.mjs installs the `addons` entries (uBlock Origin by default)
 as temporary addons from every browser window's onLoad, and
 Juggler opens a window for every page of every new context. Installing an
 already-installed temporary addon restarts it. A navigation that uBO's
 webRequest listener had suspended when the restart hit is never resumed, so
-page.goto times out (daijro/camoufox#185).
+page.goto times out (daijro/camoucat#185).
 
     contexts   create CONTEXTS contexts, one page each, and navigate it
     once       uBO's background page loaded exactly once (MOZ_LOG
@@ -56,7 +56,7 @@ def background_loads(log_dir: Path) -> int:
 
 
 def main() -> int:
-    from camoufox.sync_api import Camoufox
+    from camoucat.sync_api import Camoucat
 
     binary = resolve_binary()
     site = tempfile.mkdtemp()
@@ -70,7 +70,7 @@ def main() -> int:
     created = 0
     hang = None
     try:
-        with Camoufox(headless=True, executable_path=str(binary), env=env,
+        with Camoucat(headless=True, executable_path=str(binary), env=env,
                       i_know_what_im_doing=True) as browser:
             for _ in range(CONTEXTS):
                 ctx = browser.new_context()

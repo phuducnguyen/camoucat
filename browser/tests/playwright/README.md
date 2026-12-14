@@ -20,9 +20,9 @@ Each guard belongs to one of three groups (`GROUPS` in
 A new guard must be added to a group; `ci/tests` fails until it is.
 
 ```bash
-python3 -m ci.run_patch_guards --binary /path/to/camoufox-bin
-python3 -m ci.run_patch_guards --binary /path/to/camoufox-bin --group automation
-python3 -m ci.run_patch_guards --binary /path/to/camoufox-bin --only isolated-evaluate
+python3 -m ci.run_patch_guards --binary /path/to/camoucat-bin
+python3 -m ci.run_patch_guards --binary /path/to/camoucat-bin --group automation
+python3 -m ci.run_patch_guards --binary /path/to/camoucat-bin --only isolated-evaluate
 ```
 
 ### `juggler/` — unit tests for Juggler's input modules
@@ -37,11 +37,11 @@ paste and auto-Shift modifier timing, a plain ES module that runs under Node.
 node --test browser/tests/juggler/*.test.mjs
 ```
 
-### `camoufox/` — Camoufox's own Playwright tests
+### `camoucat/` — Camoucat's own Playwright tests
 
 Tests for behaviour upstream Playwright has no equivalent for, or asserts the
 opposite of on purpose. `ci/suite.py` overlays them onto the upstream checkout
-so they run against its harness. See `camoufox/README.md` for when to add one.
+so they run against its harness. See `camoucat/README.md` for when to add one.
 
 ---
 
@@ -50,11 +50,11 @@ so they run against its harness. See `camoufox/README.md` for when to add one.
 This directory used to hold a fork of a v1.55-era playwright-python suite. It
 was deleted because it was weaker than upstream's own: 73 of the 74 tests it
 skipped as "Not supported by Camoufox" passed in upstream's copy, and only eight
-of its passing tests had no upstream counterpart (six now live in `camoufox/`,
+of its passing tests had no upstream counterpart (six now live in `camoucat/`,
 the other two had been renamed upstream).
 
 `ci/run_playwright.py` instead fetches playwright-python at the tag
-`ci/versions.py` resolves, applies `ci/skiplist.yml` and overlays `camoufox/`.
+`ci/versions.py` resolves, applies `ci/skiplist.yml` and overlays `camoucat/`.
 A suite fetched every run cannot go stale, and a deliberate difference from
 upstream has to be written in the skiplist with a reason. How the suite runs:
 [`ci/README.md`](../../../ci/README.md#the-playwright-suite).
@@ -62,5 +62,5 @@ upstream has to be written in the skiplist with a reason. How the suite runs:
 ```bash
 make -C browser tests                  # the whole suite
 make -C browser tests headful=true     # ... headed
-python3 -m ci.run_playwright --binary /path/to/camoufox-bin --shard 3/6
+python3 -m ci.run_playwright --binary /path/to/camoucat-bin --shard 3/6
 ```

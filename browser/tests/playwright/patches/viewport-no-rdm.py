@@ -10,8 +10,8 @@ scrollbars pinned, a desktop identity measured 12 px of scrollbar on a
 launch-level page and 0 px in any context with a viewport.
 
 Playwright's Juggler now enables RDM only for `isMobile`
-(microsoft/playwright#41859). Camoufox's never does: RDM matches no real
-browser (Firefox for Android does not run it), and Camoufox only has desktop
+(microsoft/playwright#41859). Camoucat's never does: RDM matches no real
+browser (Firefox for Android does not run it), and Camoucat only has desktop
 identities, so the launchers warn about is_mobile instead. The guard pins
 classic scrollbars and measures the scrollbar gutter three ways:
 
@@ -79,9 +79,9 @@ def click_events(page) -> str:
 
 def check(os_name: str, binary) -> list:
     from camoucore._warnings import LeakWarning
-    from camoufox.sync_api import Camoufox
+    from camoucat.sync_api import Camoucat
 
-    with Camoufox(os=os_name, headless=True, executable_path=str(binary),
+    with Camoucat(os=os_name, headless=True, executable_path=str(binary),
                   firefox_user_prefs={"ui.useOverlayScrollbars": 0},
                   i_know_what_im_doing=True) as browser:
         control = measure(browser.new_page(no_viewport=True))

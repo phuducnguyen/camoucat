@@ -5,7 +5,7 @@ At a fractional devicePixelRatio a screen's CSS size is fractional too: a
 3456x2160 panel at 250 % is 1382.4x864 CSS px. screen.width rounds it to 1382,
 but media queries compare against the unrounded size, so in stock Firefox
 `(device-width: 1382px)` and `(device-aspect-ratio: 1382/864)` are false.
-Camoufox answered them from screen.width, so both were true
+Camoucat answered them from screen.width, so both were true
 (screen-spoofing.patch, GetDeviceSize).
 
 The guard runs on a hidden 3456x2160 display at the identity's 2.5: the
@@ -34,10 +34,10 @@ PROBE = """() => ({
 
 
 def probe(binary, display):
-    from camoufox.sync_api import Camoufox
+    from camoucat.sync_api import Camoucat
 
     with hidden_display(display):
-        with Camoufox(executable_path=str(binary), headless=False, os="windows", config=CONFIG,
+        with Camoucat(executable_path=str(binary), headless=False, os="windows", config=CONFIG,
                       i_know_what_im_doing=True) as browser:
             page = browser.new_page()
             page.set_content("<body></body>")

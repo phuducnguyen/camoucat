@@ -1,10 +1,10 @@
 """Helpers for killing things and watching what survives.
 
-Camoufox's real process tree, as observed rather than assumed:
+Camoucat's real process tree, as observed rather than assumed:
 
     python (the test)
     ├── node                  Playwright's driver
-    │   └── camoufox-bin      the browser parent
+    │   └── camoucat-bin      the browser parent
     │       ├── Socket Process
     │       └── forkserver
     │           ├── Web Content     one per content process
@@ -20,7 +20,7 @@ clean*: the call returns instead of hanging forever, and nothing is left behind
 to accumulate.
 
 Targeting is always restricted to this process's own descendants. A test that
-went looking for "anything called camoufox" would kill the developer's browser.
+went looking for "anything called camoucat" would kill the developer's browser.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ from typing import List, Optional
 
 
 # Names as the kernel reports them, from an observed tree.
-BROWSER = "camoufox-bin"
+BROWSER = "camoucat-bin"
 SOCKET_PROCESS = "Socket Process"
 FORKSERVER = "forkserver"
 WEB_CONTENT = "Web Content"
@@ -79,7 +79,7 @@ def driver_process(psutil_mod, *, timeout: float = 30.0):
     """Playwright's driver, found by position rather than by name.
 
     It is `node` on a developer machine and something else on a CI runner --
-    an observed tree there had MainThread, camoufox-bin, forkserver and no node
+    an observed tree there had MainThread, camoucat-bin, forkserver and no node
     at all, so a test keyed on the name failed for a reason that had nothing to
     do with what it was checking.
 

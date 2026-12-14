@@ -12,23 +12,21 @@ Python package on PyPI and the npm package under the `next` dist-tag. A cut is
 also dispatched by hand for a fix that cannot wait, and pushing a `vX.Y.Z` tag on
 a tested main commit still promotes it by hand.
 
-The "library" here is the `camoufox` release wrapper (pyproject.toml,
-camoufox/ and camoufox_pin/ at the repository root for PyPI; npm/ for npm): the
-camoucore.camoufox launcher from the one `camoucore` package
+The "library" here is the `camoucat` release wrapper (packages/camoucat/pypi
+and packages/camoucat/npm): the
+camoucore.camoucat launcher from the one `camoucore` package
 (https://github.com/CamouBrowser/camoucore) under its own name, at one exact
-camoucore version, plus camoufox_pin/browser-pin.json. Each wrapper release is
+camoucore version, plus camoucat_pin/browser-pin.json. Each wrapper release is
 paired with exactly one browser release -- the one built from the same sources,
 found by `ci.browser_inputs.source_digest()` in the release's manifest.json
-asset -- and `stamp` writes that pairing into camoufox_pin/browser-pin.json and
+asset -- and `stamp` writes that pairing into camoucat_pin/browser-pin.json and
 its npm copy, which the launcher reads (Python:
-importlib.resources.files("camoufox_pin"); npm:
-camoufox/camoufox_pin/browser-pin.json). A library therefore never runs a
+importlib.resources.files("camoucat_pin"); npm:
+camoucat/camoucat_pin/browser-pin.json). A library therefore never runs a
 browser it was not released with unless its user explicitly chooses another.
 
-The same wrapper is published again as `camoucat`, the name Camoufox is moving
-to: `alias --name camoucat` writes it from the stamped checkout, renaming the
-package and nothing else, so the two never drift. It is built, checked and
-published after `camoufox`, in jobs of its own, and shares its version counter.
+`camoufox`, the name before Camoucat, is a package of its own (packages/camoufox/) that
+installs the latest camoucat. No release builds or publishes it.
 
 The wrapper is only published against a released camoucore: lib-plan refuses
 while ci/driver-ref names an unreleased camoucore ref, or while the pinned
@@ -47,8 +45,7 @@ build's working tree. Rebuilding from the tag with `set-build` reproduces it.
     python3 -m ci.release stamp --browser-tag T --py-version V --npm-version V   # the checkout, for a release
     python3 -m ci.release stamp --browser-tag T   # the installed driver's pin, for a CI fetch
     python3 -m ci.release driver                  # the camoucore version the wrapper pins
-    python3 -m ci.release alias --name camoucat --out DIR   # the wrapper under another name
-    python3 -m ci.release lib-diff --channel C --wheel W --tarball T --py-version V --npm-version V [--package camoucat]
+    python3 -m ci.release lib-diff --channel C --wheel W --tarball T --py-version V --npm-version V
     python3 -m ci.release promote                 # paired browser -> stable, latest
     python3 -m ci.release check-promotable --tag vX.Y.Z
     python3 -m ci.release tested                  # passed=true when the gate passed on HEAD
@@ -66,26 +63,22 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable, List, Optional, Sequence, Tuple
 
-from ._util import BROWSER_ROOT, REPO_ROOT, die, gh_headers, http_json, log, read_upstream_sh, run, set_output
+from ._util import BROWSER, BROWSER_ROOT, REPO_ROOT, die, gh_headers, http_json, log, read_upstream_sh, run, set_output
 from .browser_inputs import BROWSER_DIRS, BROWSER_FILES, NON_NATIVE_SCRIPTS, source_digest
 
-PYPI_PROJECT = "camoufox"
-NPM_PACKAGE = "camoufox"
-# The checked-in wrapper is also published under these names (`alias`), with
-# the same version; the version counter counts all of them.
-ALIASES = ("camoucat",)
+PYPI_PROJECT = "camoucat"
+NPM_PACKAGE = "camoucat"
 # The one camoucore package the wrapper depends on, at one exact version; the
-# launcher in it is camoucore.camoufox (npm: camoucore/camoufox).
+# launcher in it is camoucore.camoucat (npm: camoucore/camoucat).
 DRIVER_PACKAGE = "camoucore"
-PIN_PACKAGE = "camoufox_pin"
-PIN_FILE = REPO_ROOT / PIN_PACKAGE / "browser-pin.json"
-PYPROJECT = REPO_ROOT / "pyproject.toml"
-# The npm wrapper is packed from npm/, so its tarball carries npm/LICENSE (MIT)
-# rather than the repository's LICENSE, which npm adds from a package's root.
-NPM_DIR = "npm"
+PIN_PACKAGE = "camoucat_pin"
+# The wrapper's packages, from the repository's root.
+PYPI_DIR = BROWSER.pypi_dir
+NPM_DIR = BROWSER.npm_dir
+PYPROJECT = REPO_ROOT / PYPI_DIR / "pyproject.toml"
 PACKAGE_JSON = REPO_ROOT / NPM_DIR / "package.json"
 # The browser pin, once per package; stamp writes both, and they must agree.
-PIN_PATHS = (f"{PIN_PACKAGE}/browser-pin.json", f"{NPM_DIR}/{PIN_PACKAGE}/browser-pin.json")
+PIN_PATHS = (f"{PYPI_DIR}/{PIN_PACKAGE}/browser-pin.json", f"{NPM_DIR}/{PIN_PACKAGE}/browser-pin.json")
 # A camoucore git ref CI installs the driver from instead of the pinned release.
 DRIVER_REF = REPO_ROOT / "ci" / "driver-ref"
 
@@ -104,8 +97,7 @@ STABLE_TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
 # prerelease (PEP 440 spelling, so it never reads as a browser tag).
 LIBRARY_TAG = re.compile(r"^v(\d+)\.(\d+)\.(\d+)(?:b(\d+))?$")
 # What a library (wrapper) release ships besides the browser it pairs with.
-LIBRARY_FILES = ("pyproject.toml",)
-LIBRARY_DIRS = ("camoufox", PIN_PACKAGE, NPM_DIR)
+LIBRARY_DIRS = (f"{PYPI_DIR}/", f"{NPM_DIR}/")
 _BROWSER_TAG = re.compile(r"^v(?P<version>[^-]+)-(?P<prefix>[a-z]+)\.(?P<n>\d+)$")
 
 
@@ -196,7 +188,7 @@ def browser_interface(root: Path = REPO_ROOT) -> int:
     """The browser interface this tree builds (browser/INTERFACE).
 
     Drivers accept browsers from their MIN_INTERFACE up to their INTERFACE
-    (camoufox/__version__.py in camoucore); the browser declares its own here.
+    (camoucat/__version__.py in camoucore); the browser declares its own here.
     """
     lines = [ln.strip() for ln in (root / "browser" / "INTERFACE").read_text(encoding="utf-8").splitlines()]
     values = [ln for ln in lines if ln and not ln.startswith("#")]
@@ -210,7 +202,7 @@ def browser_interface(root: Path = REPO_ROOT) -> int:
 # ---------------------------------------------------------------------------
 
 # A requirement on camoucore, maybe with extras and a version; not the console
-# script's "camoucore.camoufox.__main__:cli".
+# script's "camoucore.camoucat.__main__:cli".
 _PY_DRIVER_PIN = re.compile(r'"camoucore(?:\[[^\]]*\])?\s*((?:[<>=!~][^"]*)?)"')
 
 
@@ -222,7 +214,7 @@ def driver_version(root: Path = REPO_ROOT) -> str:
     and npm users would get different launchers from one release. The two
     copies of the browser pin must agree too.
     """
-    pins = [m[1].strip() for m in _PY_DRIVER_PIN.finditer((root / "pyproject.toml").read_text(encoding="utf-8"))]
+    pins = [m[1].strip() for m in _PY_DRIVER_PIN.finditer((root / PYPI_DIR / "pyproject.toml").read_text(encoding="utf-8"))]
     if not pins:
         raise ValueError(f"pyproject.toml does not depend on {DRIVER_PACKAGE}")
     bad = [p for p in pins if not re.fullmatch(r"==\d+\.\d+\.\d+(?:(?:a|b|rc)\d+)?", p)]
@@ -248,12 +240,9 @@ def driver_version(root: Path = REPO_ROOT) -> str:
 
 def driver_ref(root: Path = REPO_ROOT) -> Optional[str]:
     """The camoucore ref in ci/driver-ref, or None when CI uses the pinned release."""
-    path = root / "ci" / "driver-ref"
-    if not path.exists():
-        return None
-    refs = [ln.strip() for ln in path.read_text(encoding="utf-8").splitlines()
-            if ln.strip() and not ln.strip().startswith("#")]
-    return refs[0] if refs else None
+    from camou_browser_ci import pair
+
+    return pair.driver_ref(root) or None
 
 
 def driver_published(version: str) -> List[str]:
@@ -362,7 +351,7 @@ def train_promotion(tags: Iterable[str]) -> Optional[Tuple[str, str]]:
 
 def is_library_source(rel: str) -> bool:
     """Whether a change to `rel` changes what a library release would ship."""
-    return (rel in LIBRARY_FILES or rel.split("/", 1)[0] in LIBRARY_DIRS
+    return (rel.startswith(LIBRARY_DIRS)
             or is_browser_source(rel))
 
 
@@ -471,7 +460,7 @@ def package_diff(built: dict, published: dict) -> List[str]:
 def _download(url: str, dest: Path) -> Path:
     import urllib.request
 
-    req = urllib.request.Request(url, headers={"User-Agent": "camoufox-harness"})
+    req = urllib.request.Request(url, headers={"User-Agent": "camoucat-harness"})
     with urllib.request.urlopen(req, timeout=120) as resp:  # noqa: S310
         dest.write_bytes(resp.read())
     return dest
@@ -522,8 +511,8 @@ def github_releases(repo: str) -> List[dict]:
     return out
 
 
-def registry_versions(packages: Sequence[str] = (PYPI_PROJECT,)) -> Tuple[List[str], List[str]]:
-    """Every version of `packages` on PyPI, and on npm (each list may repeat one)."""
+def registry_versions() -> Tuple[List[str], List[str]]:
+    """Every version of the wrapper on PyPI, and on npm."""
     import urllib.error
 
     def fetch(url: str, key: str) -> List[str]:
@@ -534,8 +523,8 @@ def registry_versions(packages: Sequence[str] = (PYPI_PROJECT,)) -> Tuple[List[s
                 return []
             raise
 
-    return ([v for p in packages for v in fetch(f"https://pypi.org/pypi/{p}/json", "releases")],
-            [v for p in packages for v in fetch(f"https://registry.npmjs.org/{p}", "versions")])
+    return (fetch(f"https://pypi.org/pypi/{PYPI_PROJECT}/json", "releases"),
+            fetch(f"https://registry.npmjs.org/{NPM_PACKAGE}", "versions"))
 
 
 def checked_in_version() -> str:
@@ -546,7 +535,7 @@ def checked_in_version() -> str:
 
 
 def repo_name() -> str:
-    return os.environ.get("GITHUB_REPOSITORY") or "daijro/camoufox"
+    return os.environ.get("GITHUB_REPOSITORY") or "daijro/camoucat"
 
 
 # ---------------------------------------------------------------------------
@@ -578,19 +567,22 @@ def require_no_regressions() -> None:
 def cmd_target(_: argparse.Namespace) -> int:
     """The commit this run releases and, for a promotion, the stable tag it gets.
 
-    A pushed tag names both. A dispatched cut releases main as it is. The
-    scheduled train promotes the newest library prerelease at the commit it was
-    cut from, or nothing when none was cut since the last promotion.
+    A tag, pushed or dispatched on, names both. A dispatch on main cuts main as
+    it is. The scheduled train releases nothing itself: it names the newest
+    library prerelease, at the commit it was cut from, as `train_sha` and
+    `train_tag` (or nothing when none was cut since the last promotion), and
+    the hand-off job dispatches the promotion on that tag, so it runs that
+    commit's own workflow and ci/ rather than main's, which may have outgrown it.
     """
-    event = os.environ["GITHUB_EVENT_NAME"]
-    if event == "workflow_dispatch":
-        if os.environ["GITHUB_REF"] != "refs/heads/main":
-            die(f"a prerelease is cut from main only, not {os.environ['GITHUB_REF']}")
-        set_output("sha", os.environ["GITHUB_SHA"])
-        return 0
-    if event == "push":
+    event, ref = os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"]
+    if event == "push" or (event == "workflow_dispatch" and ref.startswith("refs/tags/")):
         set_output("sha", os.environ["GITHUB_SHA"])
         set_output("tag", os.environ["GITHUB_REF_NAME"])
+        return 0
+    if event == "workflow_dispatch":
+        if ref != "refs/heads/main":
+            die(f"a prerelease is cut from main only, not {ref}")
+        set_output("sha", os.environ["GITHUB_SHA"])
         return 0
     tags = run(["git", "tag", "-l", "v*"], cwd=REPO_ROOT, check=True).stdout.split()
     found = train_promotion(tags)
@@ -600,9 +592,9 @@ def cmd_target(_: argparse.Namespace) -> int:
     prerelease, tag = found
     require_no_regressions()
     sha = run(["git", "rev-list", "-n", "1", prerelease], cwd=REPO_ROOT, check=True).stdout.strip()
-    log(f"promoting {prerelease} ({sha[:10]}) as {tag}")
-    set_output("sha", sha)
-    set_output("tag", tag)
+    log(f"handing {prerelease} ({sha[:10]}) to its own workflow to promote as {tag}")
+    set_output("train_sha", sha)
+    set_output("train_tag", tag)
     return 0
 
 
@@ -673,8 +665,7 @@ def cmd_paired(args: argparse.Namespace) -> int:
 
 
 def cmd_lib_plan(args: argparse.Namespace) -> int:
-    # Every name counts: a version one of them already has is never reused.
-    pypi, npm = registry_versions((PYPI_PROJECT, *ALIASES))
+    pypi, npm = registry_versions()
     try:
         plan = (plan_prerelease(checked_in_version(), pypi, npm) if args.channel == "prerelease"
                 else plan_stable(args.tag, pypi, npm))
@@ -691,7 +682,7 @@ def cmd_lib_plan(args: argparse.Namespace) -> int:
     if publish:
         blocker = wrapper_blocker(root)
         if blocker and args.channel == "stable":
-            die(f"cannot release camoufox {plan.py}: {blocker}")
+            die(f"cannot release {PYPI_PROJECT} {plan.py}: {blocker}")
         if blocker:
             log(f"no library prerelease: {blocker}", level="WARN")
             publish = False
@@ -725,19 +716,17 @@ def cmd_lib_diff(args: argparse.Namespace) -> int:
     package ship different things (a change to the npm index alone leaves the
     wheel byte-identical), so each registry is decided on its own; the version counter
     stays shared, which is why a registry can skip a number. A stable tag always
-    publishes both: it is the maintainer's explicit release. `--package` names
-    the wrapper (camoufox, or an alias), each compared with its own registry pages.
+    publishes both: it is the maintainer's explicit release.
     """
     if args.channel == "stable":
         set_output("publish_pypi", "true")
         set_output("publish_npm", "true")
         return 0
-    name = args.package
-    pypi, npm = registry_versions((name,))
+    pypi, npm = registry_versions()
     py, py_why = changed_since_published(Path(args.wheel), args.py_version, pypi, _PY_VERSION,
-                                         lambda v, d: published_wheel(name, v, d), f"PyPI {name}")
+                                         lambda v, d: published_wheel(PYPI_PROJECT, v, d), f"PyPI {PYPI_PROJECT}")
     js, js_why = changed_since_published(Path(args.tarball), args.npm_version, npm, _NPM_VERSION,
-                                         lambda v, d: published_tarball(name, v, d), f"npm {name}")
+                                         lambda v, d: published_tarball(NPM_PACKAGE, v, d), f"npm {NPM_PACKAGE}")
     log(py_why)
     log(js_why)
     set_output("publish_pypi", "true" if py else "false")
@@ -807,52 +796,57 @@ def pin_json(browser_tag: str, repo: str) -> str:
 
 def stamp_checkout(browser_tag: str, py_version: str, npm_version: str, repo: str,
                    root: Path = REPO_ROOT) -> None:
-    """Write a release's versions and browser pin into the wrapper at `root`."""
+    """Write a release's versions, browser pin and npm repository into the wrapper at `root`."""
     pin = pin_json(browser_tag, repo)
     for rel in PIN_PATHS:
         (root / rel).write_text(pin)
-    pyproject = root / "pyproject.toml"
+    # The PyPI page is the repository's README. A link to it does not survive
+    # into the sdist, so a release carries a copy.
+    readme = root / PYPI_DIR / "README.md"
+    text = readme.read_bytes()
+    readme.unlink()
+    readme.write_bytes(text)
+    pyproject = root / PYPI_DIR / "pyproject.toml"
     pyproject.write_text(re.sub(r'^version = "[^"]+"', f'version = "{py_version}"',
                                 pyproject.read_text(), count=1, flags=re.M))
     package_json = root / NPM_DIR / "package.json"
     pkg = json.loads(package_json.read_text())
     pkg["version"] = npm_version
+    # npm checks this against the publishing repository in the provenance.
+    pkg["repository"]["url"] = f"git+https://github.com/{repo}.git"
     package_json.write_text(json.dumps(pkg, indent=2) + "\n")
 
 
 def installed_pin_files() -> List[Path]:
     """Every installed browser-pin.json the launcher may read.
 
-    The wrapper's camoufox_pin (the one that wins, and the one
+    The wrapper's camoucat_pin (the one that wins, and the one
     .github/actions/driver always installs), and camoucore's own copy beside
-    camoucore.camoufox, which it falls back to without the wrapper.
+    camoucore.camoucat, which it falls back to without the wrapper.
     """
     from importlib.machinery import PathFinder
 
-    # `python3 -m ci.release` puts the checkout first on sys.path, and the
-    # checkout's own camoufox_pin is not what the launcher reads.
-    search = [p for p in sys.path if Path(p or ".").resolve() != REPO_ROOT.resolve()]
     folders = []
-    pin_spec = PathFinder.find_spec(PIN_PACKAGE, search)
+    pin_spec = PathFinder.find_spec(PIN_PACKAGE)
     if pin_spec is not None and pin_spec.submodule_search_locations:
         folders += pin_spec.submodule_search_locations
-    # camoucore.camoufox is not always inside camoucore's folder: an editable
-    # install of a camoucore checkout maps it from python/camoufox/src through
+    # camoucore.camoucat is not always inside camoucore's folder: an editable
+    # install of a camoucore checkout maps it from python/camoucat/src through
     # setuptools' import finder, which PathFinder alone never consults. Each
     # finder on sys.meta_path is asked, as an import would, without running
     # camoucore's __init__.
-    driver = PathFinder.find_spec(DRIVER_PACKAGE, search) or importlib.util.find_spec(DRIVER_PACKAGE)
+    driver = PathFinder.find_spec(DRIVER_PACKAGE) or importlib.util.find_spec(DRIVER_PACKAGE)
     if driver is not None and driver.submodule_search_locations:
         for finder in sys.meta_path:
             find = getattr(finder, "find_spec", None)
-            spec = find(f"{DRIVER_PACKAGE}.camoufox", list(driver.submodule_search_locations)) if find else None
+            spec = find(f"{DRIVER_PACKAGE}.{PYPI_PROJECT}", list(driver.submodule_search_locations)) if find else None
             if spec is not None and spec.submodule_search_locations:
                 folders += spec.submodule_search_locations
                 break
     found = []
     for loc in folders:
         pin = Path(loc) / "browser-pin.json"
-        if pin.exists() and pin.resolve() != PIN_FILE.resolve():
+        if pin.exists():
             found.append(pin)
     return found
 
@@ -863,7 +857,7 @@ def cmd_stamp(args: argparse.Namespace) -> int:
     try:
         if args.py_version is not None:
             stamp_checkout(args.browser_tag, args.py_version, args.npm_version, repo_name())
-            log(f"stamped camoufox {args.py_version} / {NPM_PACKAGE} {args.npm_version} "
+            log(f"stamped {PYPI_PROJECT} {args.py_version} / {NPM_PACKAGE} {args.npm_version} "
                 f"with browser {args.browser_tag}")
             return 0
         pin = pin_json(args.browser_tag, repo_name())
@@ -871,7 +865,7 @@ def cmd_stamp(args: argparse.Namespace) -> int:
         die(str(err))
     files = installed_pin_files()
     if not files:
-        die("no installed camoufox driver carries a browser-pin.json (install it with .github/actions/driver)")
+        die(f"no installed {PYPI_PROJECT} driver carries a browser-pin.json (install it with .github/actions/driver)")
     for f in files:
         f.write_text(pin)
         log(f"{f}: pinned to browser {args.browser_tag}")
@@ -889,48 +883,6 @@ def cmd_driver(_: argparse.Namespace) -> int:
     ref = driver_ref()
     if ref:
         log(f"ci/driver-ref overrides it in CI: camoucore {ref}", level="WARN")
-    return 0
-
-
-# `camoufox` naming the package, but not inside a URL (the repository, the website).
-_PACKAGE_NAME = re.compile(r"https?://[^\s\"'()<>\[\]]+|\bcamoufox")
-# Copied as they are: the READMEs describe the product and the pin names its
-# repository; the licences are the same licence.
-VERBATIM = ("README.md", "browser-pin.json", "LICENSE")
-
-
-def alias_wrapper(name: str, out: Path, root: Path = REPO_ROOT) -> List[Path]:
-    """Write the wrapper at `root` into `out` as the package `name`, and list what it wrote.
-
-    Every file the wrapper is made of (ci.check_no_driver's list, the
-    pyproject.toml and its README) is renamed in its path and its text,
-    lowercase `camoufox` only, so the alias is camoucore.<name> with the same
-    camoucore pin, version and browser pin. The alias __init__.py names no
-    package, so it stays camoucore's wrapper-init.py byte for byte.
-    """
-    from .check_no_driver import WRAPPER
-
-    def rename(text: str) -> str:
-        return _PACKAGE_NAME.sub(lambda m: name if m[0] == PYPI_PROJECT else m[0], text)
-
-    written = []
-    for rel in ["pyproject.toml", "README.md", *sorted(f for files in WRAPPER.values() for f in files)]:
-        data = (root / rel).read_bytes()
-        if Path(rel).name not in VERBATIM:
-            data = rename(data.decode("utf-8")).encode("utf-8")
-        dest = out / rename(rel)
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(data)
-        written.append(dest)
-    return written
-
-
-def cmd_alias(args: argparse.Namespace) -> int:
-    out = Path(args.out)
-    if out.exists() and any(out.iterdir()):
-        die(f"{out} is not empty; the alias is written into a fresh directory")
-    written = alias_wrapper(args.name, out)
-    log(f"wrote the {args.name} wrapper ({len(written)} files) to {out}")
     return 0
 
 
@@ -980,11 +932,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     p = sub.add_parser("lib-diff"); p.add_argument("--channel", choices=["prerelease", "stable"], required=True)
     p.add_argument("--wheel", required=True); p.add_argument("--tarball", required=True)
     p.add_argument("--py-version", required=True); p.add_argument("--npm-version", required=True)
-    p.add_argument("--package", choices=(PYPI_PROJECT, *ALIASES), default=PYPI_PROJECT)
     p.set_defaults(fn=cmd_lib_diff)
-    p = sub.add_parser("alias"); p.add_argument("--name", choices=ALIASES, required=True)
-    p.add_argument("--out", required=True, help="an empty or missing directory")
-    p.set_defaults(fn=cmd_alias)
     args = ap.parse_args(argv)
     return args.fn(args)
 

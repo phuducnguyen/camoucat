@@ -2,7 +2,7 @@ r"""
 The window keeps the identity's outer size when the window manager's frame
 arrives after it is mapped.
 
-CamoufoxWindow.sys.mjs resizes a new window to the identity's
+CamoucatWindow.sys.mjs resizes a new window to the identity's
 window.outerWidth/outerHeight and holds that size through startup. An X11
 window manager announces its frame through _NET_FRAME_EXTENTS, which Firefox
 adds to the outer size. When the frame arrives after the window maps, only
@@ -32,7 +32,7 @@ from helpers import hidden_display, launch_kwargs  # noqa: E402
 OUTER = {"window.outerWidth": 1200, "window.outerHeight": 800}
 # left, right, top, bottom: what WSLg's window manager sets.
 FRAME = (38, 38, 59, 38)
-# CamoufoxWindow.sys.mjs holds the startup size for 5 s from the window opening.
+# CamoucatWindow.sys.mjs holds the startup size for 5 s from the window opening.
 HOLD_S = 5
 
 XA_ATOM, XA_CARDINAL, XA_WINDOW = 4, 6, 33
@@ -95,12 +95,12 @@ class X11:
 
 
 def probe() -> tuple:
-    from camoufox.sync_api import Camoufox
+    from camoucat.sync_api import Camoucat
 
     with hidden_display(screen="1400x900"):
         x11 = X11()
         x11.advertise_frame_extents()
-        with Camoufox(**launch_kwargs(headless=False, os="windows", config=OUTER,
+        with Camoucat(**launch_kwargs(headless=False, os="windows", config=OUTER,
                                       i_know_what_im_doing=True)) as browser:
             page = browser.new_page()
             started = time.monotonic()

@@ -4,7 +4,7 @@ The build renders Web Audio exactly as stock Firefox does on this CPU.
 Stock Firefox has one audio fingerprint per CPU architecture. The OS, the
 sound card, the sample rate and the Firefox version do not move it, so a value
 off those two is one no real machine produces (ci/tribal-rules.yml:
-audio-is-not-noised). Camoufox used to noise the render with a seed per
+audio-is-not-noised). Camoucat used to noise the render with a seed per
 identity (audio-fingerprint-manager.patch); that patch is gone.
 
 Released libraries still send that seed: audio:seed in CAMOU_CONFIG at launch,
@@ -158,7 +158,7 @@ PROBE = """async () => {
 
 def released_library_options() -> dict:
     """This library's launch options, plus the audio:seed a released one sends."""
-    from camoufox.utils import get_env_vars, launch_options
+    from camoucat.utils import get_env_vars, launch_options
 
     options = launch_options(**launch_kwargs(os="linux", i_know_what_im_doing=True))
     env = options["env"]
@@ -181,7 +181,7 @@ def render(context) -> dict:
 
 
 def main() -> int:
-    from camoufox.sync_api import Camoufox, NewContext
+    from camoucat.sync_api import Camoucat, NewContext
 
     arch = ARCH.get(platform.machine().lower())
     if arch is None:
@@ -190,13 +190,13 @@ def main() -> int:
     expected = EXPECTED[arch]
 
     seen = {}
-    with Camoufox(from_options=released_library_options()) as browser:
+    with Camoucat(from_options=released_library_options()) as browser:
         seen["default context"] = render(browser.new_context())
         seen["NewContext claiming Windows"] = render(NewContext(browser, os="windows"))
         old = browser.new_context()
         old.add_init_script(OLD_SETTER)
         seen["context calling setAudioFingerprintSeed"] = render(old)
-    with Camoufox(from_options=released_library_options()) as browser:
+    with Camoucat(from_options=released_library_options()) as browser:
         seen["second launch"] = render(browser.new_context())
 
     failures = []

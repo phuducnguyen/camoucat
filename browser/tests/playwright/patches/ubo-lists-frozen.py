@@ -10,7 +10,7 @@ seconds otherwise. Every launch is a fresh profile, so that was about 2.7 MB
 through the user's proxy per launch, and blocking that depended on the day.
 
 The browser runs through a local proxy that records each CONNECT and refuses
-it, so the guard needs no network. Camoufox installs uBO after the first window
+it, so the guard needs no network. Camoucat installs uBO after the first window
 has loaded, so the guard reloads a local page with an ad script until uBO
 blocks it. The proxy records a CONNECT before refusing it, and the page's load
 event waits for the refused script, so each load's verdict is settled when it
@@ -93,8 +93,8 @@ def recording_proxy(hosts: list) -> socket.socket:
 
 
 def main() -> int:
-    from camoufox.addons import DefaultAddons, get_addon_path
-    from camoufox.sync_api import Camoufox
+    from camoucat.addons import DefaultAddons, get_addon_path
+    from camoucat.sync_api import Camoucat
 
     binary = resolve_binary()
     ubo = get_addon_path(DefaultAddons.UBO.name, binary)
@@ -114,7 +114,7 @@ def main() -> int:
     try:
         # geoip=False: the recording proxy refuses every CONNECT, so the exit
         # lookup a proxied launch makes would fail, and location is not tested here.
-        with Camoufox(headless=True, executable_path=str(binary), i_know_what_im_doing=True, geoip=False,
+        with Camoucat(headless=True, executable_path=str(binary), i_know_what_im_doing=True, geoip=False,
                       proxy={"server": f"http://127.0.0.1:{proxy.getsockname()[1]}"}) as browser:
             page = browser.new_page()
             deadline = time.monotonic() + READY_S

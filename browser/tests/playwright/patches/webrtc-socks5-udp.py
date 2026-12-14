@@ -3,7 +3,7 @@ Verify WebRTC's UDP goes through a SOCKS5 proxy's UDP ASSOCIATE relay.
 
 A real machine at the proxy's exit address sends its STUN Binding requests from
 there, so a page running its own STUN server sees the request arrive and gets
-back the srflx it mapped. Behind a proxy, Camoufox used to send no internet UDP
+back the srflx it mapped. Behind a proxy, Camoucat used to send no internet UDP
 at all and fabricate the srflx from the identity's `webrtc:ipv4`: the page's
 server never heard from it. webrtc-socks5-udp.patch sends every datagram that
 would leave this host through a UDP ASSOCIATE relay (RFC 1928 §7) on the
@@ -399,7 +399,7 @@ async def serve_http_proxy(requests: list, reader: asyncio.StreamReader, writer:
 
 
 async def main() -> int:
-    from camoufox.async_api import AsyncCamoufox
+    from camoucat.async_api import AsyncCamoucat
 
     net = Internet()
     stun = StunServer(net)
@@ -454,7 +454,7 @@ async def main() -> int:
 
     launch = dict(headless=True, os="linux", geoip=False, i_know_what_im_doing=True, main_world_eval=True,
                   executable_path=str(resolve_binary()))
-    async with AsyncCamoufox(config={"webrtc:ipv4": SPOOFED_IP}, **launch) as browser:
+    async with AsyncCamoucat(config={"webrtc:ipv4": SPOOFED_IP}, **launch) as browser:
         unanswered = await (await browser.new_page()).evaluate(GATHER, stun_url)
         page = await page_behind(browser, socks(relaying))
         by_ip = await page.evaluate(GATHER, stun_url)
@@ -494,7 +494,7 @@ async def main() -> int:
         opened = await a.evaluate(FINISH, srflx_only(answer))
         messages = (await a.evaluate("mw:received"), await b.evaluate("mw:received")) if opened else (None, None)
 
-    async with AsyncCamoufox(proxy={"server": socks(launched)}, **launch) as browser:
+    async with AsyncCamoucat(proxy={"server": socks(launched)}, **launch) as browser:
         launch_context = await browser.new_context()
         launch_blank = await launch_context.new_page()
         via_launch_blank = await gather_through(launch_blank)
@@ -505,7 +505,7 @@ async def main() -> int:
     machine = own_address()
     capture_prefs = {"media.navigator.streams.fake": True, "media.navigator.permission.disabled": True,
                      "media.devices.insecure.enabled": True, "media.getusermedia.insecure.enabled": True}
-    async with AsyncCamoufox(firefox_user_prefs=capture_prefs, **launch) as browser:
+    async with AsyncCamoucat(firefox_user_prefs=capture_prefs, **launch) as browser:
         direct_page = await browser.new_page()
         await direct_page.route("**/*", lambda route: route.fulfill(status=200, content_type="text/html", body=PAGE))
         await direct_page.goto("http://parity.test/")

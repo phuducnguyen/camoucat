@@ -1,6 +1,6 @@
 """
-Run stock Firefox of the version Camoufox is built from (browser/upstream.sh)
-beside Camoufox with an identity claiming this machine, its OS and its GPU, and
+Run stock Firefox of the version Camoucat is built from (browser/upstream.sh)
+beside Camoucat with an identity claiming this machine, its OS and its GPU, and
 diff what a page reads from WebGL and WebGPU where the browser, not the
 hardware, decides it.
 
@@ -10,12 +10,12 @@ exposes on every device, a limit Firefox fixes itself
 (webgl-browser-owned-values-follow-firefox in ci/tribal-rules.yml). To tell
 them from the hardware's, stock Firefox of the release fpgen's pinned model
 mostly recorded runs on the same machine too. A value the two stock releases
-report differently is the browser's, and Camoufox must report the new one.
+report differently is the browser's, and Camoucat must report the new one.
 Every other value belongs to the GPU and its driver, and is not compared.
 
 Compared: WebGL1 and WebGL2 supported extensions and getParameter values, where
 the two releases differ; the order of the extensions; whether navigator.gpu
-and an adapter exist, and the adapter's features and limits. Camoufox claims
+and an adapter exist, and the adapter's features and limits. Camoucat claims
 the GPU stock reports, with the recorded device of that GPU nearest to stock,
 so a machine whose GPU fpgen never recorded fails.
 
@@ -53,10 +53,10 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 sys.path.insert(0, str(REPO_ROOT))
 from ci._util import WORK_DIR, read_upstream_sh  # noqa: E402
 
-from camoufox import webgl  # noqa: E402
-from camoufox.fingerprints import _FPGEN_OS  # noqa: E402
+from camoucat import webgl  # noqa: E402
+from camoucat.fingerprints import _FPGEN_OS  # noqa: E402
 from camoucore.fpgen_model import load_fpgen  # noqa: E402
-from camoufox.utils import launch_options, resolve_verstr  # noqa: E402
+from camoucat.utils import launch_options, resolve_verstr  # noqa: E402
 
 ARCHIVE = "https://archive.mozilla.org/pub/firefox/releases/{version}/"
 LINUX_PACKAGE = "linux-{machine}/en-US/firefox-{version}.tar.xz"
@@ -274,12 +274,12 @@ def main() -> int:
     version = read_upstream_sh()["version"]
     host_os = OS_NAMES[platform.system()]
     target_os = OS_KEYS[host_os]
-    camoufox = Path(sys.argv[sys.argv.index("--binary") + 1]).resolve() if "--binary" in sys.argv else resolve_binary()
-    if ini_version(camoufox) != version:
-        raise SystemExit(f"{camoufox} is Firefox {ini_version(camoufox)}; browser/upstream.sh pins {version}")
+    camoucat = Path(sys.argv[sys.argv.index("--binary") + 1]).resolve() if "--binary" in sys.argv else resolve_binary()
+    if ini_version(camoucat) != version:
+        raise SystemExit(f"{camoucat} is Firefox {ini_version(camoucat)}; browser/upstream.sh pins {version}")
     stock = stock_firefox("--stock", version)
     recorded = stock_firefox("--recorded-stock", recorded_version(host_os))
-    print(f"Camoufox: {camoufox}\nStock:    {stock}\nRecorded: {recorded}")
+    print(f"Camoucat: {camoucat}\nStock:    {stock}\nRecorded: {recorded}")
 
     stock_out = probe(stock, dict(os.environ))
     recorded_out = probe(recorded, dict(os.environ))
@@ -297,30 +297,30 @@ def main() -> int:
         if k.startswith(("webGl:", "webGl2:")) and not k.endswith(("vendor", "renderer"))
     }
     options = launch_options(
-        os=host_os, headless=True, executable_path=str(camoufox), config=pinned, i_know_what_im_doing=True
+        os=host_os, headless=True, executable_path=str(camoucat), config=pinned, i_know_what_im_doing=True
     )
-    camoufox_out = probe(camoufox, {k: str(v) for k, v in options["env"].items()})
+    camoucat_out = probe(camoucat, {k: str(v) for k, v in options["env"].items()})
 
     failures: List[str] = []
-    camoufox_gpu = (camoufox_out["webgl"] or {}).get("gpu")
-    if camoufox_gpu != gpu:
-        print(f"    [FAIL] Camoufox claims {camoufox_gpu}, not the host's {gpu}")
+    camoucat_gpu = (camoucat_out["webgl"] or {}).get("gpu")
+    if camoucat_gpu != gpu:
+        print(f"    [FAIL] Camoucat claims {camoucat_gpu}, not the host's {gpu}")
         failures.append("claimed GPU")
-    recorded_flat, camoufox_flat = flatten(recorded_out), flatten(camoufox_out)
+    recorded_flat, camoucat_flat = flatten(recorded_out), flatten(camoucat_out)
     for key in sorted(set(stock_flat) | set(recorded_flat)):
-        new, old, got = stock_flat.get(key), recorded_flat.get(key), camoufox_flat.get(key)
+        new, old, got = stock_flat.get(key), recorded_flat.get(key), camoucat_flat.get(key)
         if new != old:
-            print(f"    [{'ok  ' if got == new else 'FAIL'}] {key}: stock {new}, recorded release {old}, Camoufox {got}")
+            print(f"    [{'ok  ' if got == new else 'FAIL'}] {key}: stock {new}, recorded release {old}, Camoucat {got}")
             if got != new:
                 failures.append(key)
     for context in CONTEXTS:
         stock_exts = (stock_out[context] or {}).get("extensions", [])
-        camoufox_exts = (camoufox_out[context] or {}).get("extensions", [])
-        if [e for e in stock_exts if e in camoufox_exts] != [e for e in camoufox_exts if e in stock_exts]:
-            print(f"    [FAIL] {context} extension order: stock {stock_exts}, Camoufox {camoufox_exts}")
+        camoucat_exts = (camoucat_out[context] or {}).get("extensions", [])
+        if [e for e in stock_exts if e in camoucat_exts] != [e for e in camoucat_exts if e in stock_exts]:
+            print(f"    [FAIL] {context} extension order: stock {stock_exts}, Camoucat {camoucat_exts}")
             failures.append(f"{context} extension order")
-    if stock_out["webgpu"] != camoufox_out["webgpu"]:
-        print(f"    [FAIL] WebGPU: stock {stock_out['webgpu']}, Camoufox {camoufox_out['webgpu']}")
+    if stock_out["webgpu"] != camoucat_out["webgpu"]:
+        print(f"    [FAIL] WebGPU: stock {stock_out['webgpu']}, Camoucat {camoucat_out['webgpu']}")
         failures.append("WebGPU")
 
     print()

@@ -32,13 +32,13 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[3]
 BROWSER = REPO_ROOT / "browser"
 # The launcher half of a rule is checked against the installed launcher,
-# camoucore.camoufox (the release camoucore, or the camoucore source
-# ci/driver-ref selects); the `camoufox` package is only the wrapper's stubs.
+# camoucore.camoucat (the release camoucore, or the camoucore source
+# ci/driver-ref selects); the `camoucat` package is only the wrapper's stubs.
 # Its TypeScript twin is held to the same rules by camoucore's own tests.
-# camoucore.camoufox is found as itself, not as camoucore's folder plus
-# camoufox/: an editable install of a camoucore checkout maps it from
-# python/camoufox/src.
-_SPEC = importlib.util.find_spec("camoucore.camoufox") if importlib.util.find_spec("camoucore") else None
+# camoucore.camoucat is found as itself, not as camoucore's folder plus
+# camoucat/: an editable install of a camoucore checkout maps it from
+# python/camoucat/src.
+_SPEC = importlib.util.find_spec("camoucore.camoucat") if importlib.util.find_spec("camoucore") else None
 PACKAGE = Path(next(iter(_SPEC.submodule_search_locations))) if _SPEC else None
 
 RULES_PATH = REPO_ROOT / "ci" / "tribal-rules.yml"
@@ -100,7 +100,7 @@ def test_every_automated_rule_is_actually_asserted():
 
 
 def test_virtual_display_default_is_1x1x24():
-    from camoufox.product import PRODUCT
+    from camoucat.product import PRODUCT
 
     assert PRODUCT.engine.virtual_screen == "1x1x24", (
         "The Xvfb default screen size changed." + explain("virtual-display-default-1x1x24")
@@ -110,9 +110,9 @@ def test_virtual_display_default_is_1x1x24():
 def test_the_screen_size_override_still_exists():
     from camoucore import virtdisplay
 
-    from camoufox.product import PRODUCT
+    from camoucat.product import PRODUCT
 
-    assert PRODUCT.env_var(virtdisplay.SCREEN_KEY) == "CAMOUFOX_VIRTUAL_DISPLAY_SIZE", explain(
+    assert PRODUCT.env_var(virtdisplay.SCREEN_KEY) == "CAMOUCAT_VIRTUAL_DISPLAY_SIZE", explain(
         "virtual-display-size-override-exists"
     )
 
@@ -120,9 +120,9 @@ def test_the_screen_size_override_still_exists():
 def test_a_valid_override_is_honoured(monkeypatch):
     from camoucore import virtdisplay
 
-    from camoufox.product import PRODUCT
+    from camoucat.product import PRODUCT
 
-    monkeypatch.setenv("CAMOUFOX_VIRTUAL_DISPLAY_SIZE", "1920x1080x24")
+    monkeypatch.setenv("CAMOUCAT_VIRTUAL_DISPLAY_SIZE", "1920x1080x24")
     assert virtdisplay._resolve_screen(PRODUCT) == "1920x1080x24", explain(
         "virtual-display-size-override-exists"
     )
@@ -131,9 +131,9 @@ def test_a_valid_override_is_honoured(monkeypatch):
 def test_a_nonsense_override_is_rejected_rather_than_silently_ignored(monkeypatch):
     from camoucore import virtdisplay
 
-    from camoufox.product import PRODUCT
+    from camoucat.product import PRODUCT
 
-    monkeypatch.setenv("CAMOUFOX_VIRTUAL_DISPLAY_SIZE", "enormous")
+    monkeypatch.setenv("CAMOUCAT_VIRTUAL_DISPLAY_SIZE", "enormous")
     with pytest.raises(Exception):
         virtdisplay._resolve_screen(PRODUCT)
 
@@ -141,9 +141,9 @@ def test_a_nonsense_override_is_rejected_rather_than_silently_ignored(monkeypatc
 def test_composite_extension_is_off_by_default():
     from camoucore import virtdisplay
 
-    from camoufox.product import PRODUCT
+    from camoucat.product import PRODUCT
 
-    assert PRODUCT.env_var(virtdisplay.COMPOSITE_KEY) == "CAMOUFOX_VIRTUAL_DISPLAY_COMPOSITE", explain(
+    assert PRODUCT.env_var(virtdisplay.COMPOSITE_KEY) == "CAMOUCAT_VIRTUAL_DISPLAY_COMPOSITE", explain(
         "composite-extension-off"
     )
     args = [str(a) for a in virtdisplay.VirtualDisplay(PRODUCT).xvfb_args]
@@ -159,9 +159,9 @@ def test_composite_extension_is_off_by_default():
 def test_composite_can_still_be_turned_on(monkeypatch):
     from camoucore import virtdisplay
 
-    from camoufox.product import PRODUCT
+    from camoucat.product import PRODUCT
 
-    monkeypatch.setenv("CAMOUFOX_VIRTUAL_DISPLAY_COMPOSITE", "1")
+    monkeypatch.setenv("CAMOUCAT_VIRTUAL_DISPLAY_COMPOSITE", "1")
     args = [str(a) for a in virtdisplay.VirtualDisplay(PRODUCT).xvfb_args]
     assert args[args.index("COMPOSITE") - 1] == "+extension", (
         "the Composite escape hatch no longer works." + explain("composite-extension-off")
@@ -178,7 +178,7 @@ def _xvfb_launch() -> Dict[str, Any]:
     """
     from camoucore import virtdisplay
 
-    from camoufox.product import PRODUCT
+    from camoucat.product import PRODUCT
 
     captured: Dict[str, Any] = {}
 
@@ -301,10 +301,10 @@ def _gpu_display(monkeypatch, tmp_path):
     """A GPU display whose config is installed, run as an unprivileged user."""
     from camoucore.launcher import gpudisplay as shared
 
-    from camoufox import gpudisplay
+    from camoucat import gpudisplay
 
     # The display's code is camoucore's (camoucore.launcher.gpudisplay), so the
-    # host is patched there; camoufox binds its config and messages to it.
+    # host is patched there; camoucat binds its config and messages to it.
     gpu = gpudisplay.GpuDevice("0000:01:00.0", "/dev/dri/renderD129", None, "0x10de", "0x2c02", "nvidia")
     monkeypatch.setattr(shared, "which", lambda name: f"/usr/bin/{name}")
     monkeypatch.setattr(shared, "SYSTEM_CONFIG_DIR", tmp_path)
@@ -364,7 +364,7 @@ def test_the_gpu_display_terminates_with_its_last_client(monkeypatch, tmp_path):
 
 
 def test_the_gpu_is_bound_by_pci_address():
-    from camoufox import gpudisplay
+    from camoucat import gpudisplay
 
     gpu = gpudisplay.GpuDevice("0000:6f:00.0", "/dev/dri/renderD128", None, "0x1002", "0x744c", "amdgpu")
     config = gpudisplay.xorg_config(gpu)
@@ -376,7 +376,7 @@ def test_the_gpu_is_bound_by_pci_address():
 
 
 def test_an_open_render_node_is_not_gpu_use():
-    from camoufox import gpudisplay
+    from camoucat import gpudisplay
 
     assert not gpudisplay.drew_on_gpu("drm-driver:\tamdgpu\ndrm-engine-gfx:\t0 ns\ndrm-engine-capacity-gfx:\t1\n"), (
         "an idle render node now counts as rendering, and Firefox holds one in software too."
@@ -401,32 +401,32 @@ def _dependency_files():
             if parts & {"node_modules", ".venv", "venv", ".claude", ".ci-work"}:
                 continue
             # Skip the generated Firefox tree and any fetched upstream checkout.
-            if any(p.startswith("camoufox-1") or p.startswith("playwright-python-") for p in path.parts):
+            if any(p.startswith("camoucat-1") or p.startswith("playwright-python-") for p in path.parts):
                 continue
             out.append(path)
     return out
 
 
-def test_no_third_party_camoufox_distribution_is_installed():
-    """The only `camoufox` this repository installs is the official one.
+def test_no_third_party_camoucat_distribution_is_installed():
+    """The only `camoucat` this repository installs is the official one.
 
-    That is `camoufox` from PyPI (this repository's release wrapper) or the
-    package it pins, `camoucore` (whose camoucore.camoufox is the launcher),
+    That is `camoucat` from PyPI (this repository's release wrapper) or the
+    package it pins, `camoucore` (whose camoucore.camoucat is the launcher),
     optionally with extras and a version, or camoucore's source (an editable
-    install of a camoucore checkout's python/ folder). The root pyproject.toml's dependency lines are checked
-    like any requirement, quotes and trailing commas aside.
+    install of a camoucore checkout's python/ folder). The
+    packages' dependency lines are checked like any requirement, quotes and trailing commas aside.
 
     build-tester generates the fingerprints it grades with, so whichever
-    distribution provides `camoufox` *is* the thing under test. This caught a
-    real one: build-tester/requirements.txt pinned `cloverlabs-camoufox` from
-    #521 until it was replaced with the official package.
+    distribution provides `camoucat` *is* the thing under test. This caught a
+    real one: build-tester/requirements.txt pinned `cloverlabs-camoufox` (the
+    name before Camoucat) from #521 until the official package replaced it.
     """
-    official = re.compile(r"(camoufox|camoucore)(\[[a-z0-9_,\s-]+\])?\s*([<>=!~]=?\s*[0-9][0-9a-z.*]*\s*,?\s*)*")
+    official = re.compile(r"(camoucat|camoucore)(\[[a-z0-9_,\s-]+\])?\s*([<>=!~]=?\s*[0-9][0-9a-z.*]*\s*,?\s*)*")
     offenders = []
     for path in _dependency_files():
         for lineno, raw in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
             line = raw.split("#", 1)[0].strip()
-            if not line or "camoufox" not in line.lower():
+            if not line or not re.search("camou(cat|fox)", line.lower()):
                 continue
             # A PEP 621 dependency array entry: "camoucore==0.6.0",
             entry = line.rstrip(",").strip()
@@ -438,19 +438,19 @@ def test_no_third_party_camoufox_distribution_is_installed():
             if line.startswith("-e ") and Path(line[3:].strip()).name == "python":
                 continue
             # A console script into camoucore's launcher is not a dependency.
-            if re.fullmatch(r'[\w-]+\s*=\s*"camoucore\.camoufox[.:][\w.:]*"', line):
+            if re.fullmatch(r'[\w-]+\s*=\s*"camoucore\.camou(cat|fox)[.:][\w.:]*"', line):
                 continue
             # pyproject metadata (name/urls) is not a dependency.
             if any(line.startswith(k) for k in ("name", "repository", "homepage", "documentation", "#")):
                 continue
-            if "=" in line and "camoufox" not in line.split("=")[0].lower():
+            if "=" in line and not re.search("camou(cat|fox)", line.split("=")[0].lower()):
                 continue
             offenders.append(f"{path.relative_to(REPO_ROOT)}:{lineno}: {line}")
 
     assert not offenders, (
-        "a third-party camoufox distribution is being installed:\n  "
+        "a third-party camoucat distribution is being installed:\n  "
         + "\n  ".join(offenders)
-        + explain("no-third-party-camoufox-distribution")
+        + explain("no-third-party-camoucat-distribution")
     )
 
 
@@ -469,7 +469,7 @@ def _launcher_source(module_name):
     return "\n".join(sources)
 
 
-@pytest.mark.parametrize("module_name", ["camoufox.async_api", "camoufox.sync_api"])
+@pytest.mark.parametrize("module_name", ["camoucat.async_api", "camoucat.sync_api"])
 def test_launch_failure_tears_down_the_playwright_session(module_name):
     source = _launcher_source(module_name)
     assert "__aexit__" in source or "__exit__" in source, module_name
@@ -479,7 +479,7 @@ def test_launch_failure_tears_down_the_playwright_session(module_name):
     )
 
 
-@pytest.mark.parametrize("module_name", ["camoufox.async_api", "camoufox.sync_api"])
+@pytest.mark.parametrize("module_name", ["camoucat.async_api", "camoucat.sync_api"])
 def test_close_failure_still_tears_down(module_name):
     source = _launcher_source(module_name)
     assert "finally:" in source, (
@@ -494,11 +494,11 @@ def test_close_failure_still_tears_down(module_name):
 
 
 def test_no_viewport_when_window_is_spoofed():
-    from camoufox import utils
+    from camoucat import utils
 
     for name in ("spoofs_window_dimensions", "attach_no_viewport_default"):
         assert callable(getattr(utils, name, None)), (
-            f"camoufox.utils.{name} is gone; Playwright's default viewport deadlocks "
+            f"camoucat.utils.{name} is gone; Playwright's default viewport deadlocks "
             "Juggler under a spoofed window." + explain("no-viewport-when-window-is-spoofed")
         )
 
@@ -512,7 +512,7 @@ def test_a_virtual_display_never_clamps_the_generated_screen():
     """
     import ast as _ast
 
-    from camoufox import utils
+    from camoucat import utils
 
     # Structural, via the syntax tree: find every `if` whose body calls
     # clamp_screen_to_display, and require virtual_display in its condition.
@@ -542,7 +542,7 @@ def test_a_virtual_display_never_clamps_the_generated_screen():
         and n.func.id == "clamp_screen_to_display"
     ]
     assert call_sites, (
-        "clamp_screen_to_display is not called anywhere in camoufox.utils."
+        "clamp_screen_to_display is not called anywhere in camoucat.utils."
         + explain("virtual-display-skips-screen-clamp")
     )
     unguarded = [n.lineno for n in call_sites if not guarded_by_virtual_display(n)]
@@ -557,7 +557,7 @@ def test_virtual_display_teardown_is_attached_in_a_finally():
     """The virtual display must be killed even when browser.close() raises."""
     import ast as _ast
 
-    from camoufox import utils
+    from camoucat import utils
 
     for name in ("async_attach_vd", "sync_attach_vd"):
         source = inspect.getsource(getattr(utils, name))
@@ -595,13 +595,13 @@ def test_evaluate_is_isolated_by_default():
         + explain("evaluate-is-isolated-by-default")
     )
 
-    plugin = (REPO_ROOT / "ci" / "pw_camoufox_plugin.py").read_text(encoding="utf-8")
+    plugin = (REPO_ROOT / "ci" / "pw_camoucat_plugin.py").read_text(encoding="utf-8")
     assert "disableWorldIsolation" in plugin, (
         "the upstream-suite plugin no longer enables main-world execution explicitly, "
         "which suggests isolation is no longer the default."
         + explain("evaluate-is-isolated-by-default")
     )
-    settings = (BROWSER / "settings" / "camoufox.cfg").read_text(encoding="utf-8", errors="replace")
+    settings = (BROWSER / "settings" / "camoucat.cfg").read_text(encoding="utf-8", errors="replace")
     assert "disableWorldIsolation" not in settings or "true" not in settings.lower().split(
         "disableworldisolation"
     )[-1][:40], (
@@ -617,9 +617,9 @@ def test_evaluate_is_isolated_by_default():
 
 
 def test_per_frame_state_reset_on_navigation_is_also_released_on_dispose():
-    """The two teardown paths must agree about Camoufox's own per-frame fields.
+    """The two teardown paths must agree about Camoucat's own per-frame fields.
 
-    Frame.dispose() is inherited from upstream, which has no Camoufox-specific
+    Frame.dispose() is inherited from upstream, which has no Camoucat-specific
     per-frame state, so a newly added field tends to get wired into the
     navigation path (_onGlobalObjectCleared) and nowhere else. A frame that is
     destroyed rather than navigated then keeps it -- and an iframe-heavy page
@@ -792,7 +792,7 @@ def test_no_canvas_seed_is_declared_or_sent():
 def test_cross_os_canvas_is_rfps_placeholder_and_spoofs_feed_baseline_protection():
     """The canvas cover is Firefox's RFP targets, identical in both launchers,
     and spoofed values go through baseline protection with the claimed OS."""
-    from camoufox.host_rendering import BASELINE_OVERRIDES_PREF, CANVAS_PLACEHOLDER_TARGETS
+    from camoucat.host_rendering import BASELINE_OVERRIDES_PREF, CANVAS_PLACEHOLDER_TARGETS
 
     why = explain("cross-os-canvas-is-the-rfp-placeholder")
     assert BASELINE_OVERRIDES_PREF == "privacy.baselineFingerprintingProtection.overrides", why
@@ -811,7 +811,7 @@ def test_cross_os_canvas_is_rfps_placeholder_and_spoofs_feed_baseline_protection
     touch = (patches / "touchscreen-fingerprint-spoofing.patch").read_text(encoding="utf-8")
     assert "CollapseMaxTouchPoints(value.value())" in touch, why
     # The launchers claim those values as baseline protection reports them.
-    from camoufox.fingerprints import BASELINE_MULTI_TOUCH_POINTS, BASELINE_TASKBAR_HEIGHT
+    from camoucat.fingerprints import BASELINE_MULTI_TOUCH_POINTS, BASELINE_TASKBAR_HEIGHT
 
     assert BASELINE_TASKBAR_HEIGHT == {"win": 48, "mac": 76, "lin": 0}, why
     assert BASELINE_MULTI_TOUCH_POINTS == 5, why
@@ -820,7 +820,7 @@ def test_cross_os_canvas_is_rfps_placeholder_and_spoofs_feed_baseline_protection
 def test_webgpu_follows_the_claimed_device():
     """navigator.gpu follows Firefox's build rule for the claimed device, and
     the host's adapter is kept only behind the host's own GPU, in both launchers."""
-    from camoufox.host_rendering import (
+    from camoucat.host_rendering import (
         FEATURE_BLOCKED_DEVICE,
         FEATURE_STATUS_OK,
         WEBGPU_BLOCKLIST_PREF,
@@ -847,7 +847,7 @@ def test_webgl_browser_owned_values_follow_firefox():
     """A recording's browser-owned WebGL values are corrected for the shipped
     Firefox in both launchers, and the stock-parity guard that finds the next
     drift runs in CI."""
-    from camoufox import webgl
+    from camoucat import webgl
 
     why = explain("webgl-browser-owned-values-follow-firefox")
     # Line width (33902) and point size (33901) ranges: WebGL1 takes WebGL2's
@@ -953,13 +953,13 @@ def test_no_config_key_is_ever_deleted():
 
 
 def test_pages_see_an_official_firefox_build():
-    """Rule: pages-see-firefox-not-camoufox."""
+    """Rule: pages-see-firefox-not-camoucat."""
     mozconfig = (BROWSER / "assets" / "base.mozconfig").read_text(encoding="utf-8").splitlines()
-    assert "export MOZILLA_OFFICIAL=1" in mozconfig, explain("pages-see-firefox-not-camoufox")
-    assert "export MOZ_TELEMETRY_REPORTING=" in mozconfig, explain("pages-see-firefox-not-camoufox")
-    jar = (BROWSER / "additions" / "browser" / "branding" / "camoufox" / "content" / "jar.mn").read_text(encoding="utf-8")
+    assert "export MOZILLA_OFFICIAL=1" in mozconfig, explain("pages-see-firefox-not-camoucat")
+    assert "export MOZ_TELEMETRY_REPORTING=" in mozconfig, explain("pages-see-firefox-not-camoucat")
+    jar = (BROWSER / "additions" / "browser" / "branding" / "camoucat" / "content" / "jar.mn").read_text(encoding="utf-8")
     entries = [line for line in jar.splitlines() if line.startswith("  content/branding/")]
-    assert entries and all("(../../official/" in line for line in entries), explain("pages-see-firefox-not-camoufox")
+    assert entries and all("(../../official/" in line for line in entries), explain("pages-see-firefox-not-camoucat")
 
 
 # ---------------------------------------------------------------------------
@@ -974,8 +974,8 @@ def test_every_build_is_optimized_like_stock():
         "  x86_64-pc-linux-gnu|x86_64-pc-windows-msvc) ac_add_options --enable-lto=cross,full ;;",
         "  *) ac_add_options --enable-lto=cross ;;",
         "ac_add_options --enable-profile-use=cross",
-        'ac_add_options --with-pgo-profile-path="$CAMOUFOX_PGO_PROFILE/merged.profdata"',
-        'ac_add_options --with-pgo-jarlog="$CAMOUFOX_PGO_PROFILE/en-US.log"',
+        'ac_add_options --with-pgo-profile-path="$CAMOUCAT_PGO_PROFILE/merged.profdata"',
+        'ac_add_options --with-pgo-jarlog="$CAMOUCAT_PGO_PROFILE/en-US.log"',
         "ac_add_options --enable-rust-simd",
     ):
         assert option in base, explain("builds-are-optimized-like-stock")

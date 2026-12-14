@@ -1,6 +1,6 @@
 """What a context is, versus what a browser launch is.
 
-Camoufox offers two ways to get an identity, and conflating them is easy:
+Camoucat offers two ways to get an identity, and conflating them is easy:
 
   a **browser** launch carries one fingerprint for its whole process, resolved
   before launch and passed through CAMOU_CONFIG;
@@ -22,7 +22,7 @@ Both halves are contracts worth pinning, and they pull in opposite directions:
 
 The first draft of this file asserted that two *plain* contexts get different
 fingerprints. They do not, by design, and the test failed against a real binary
-the first time it ran. Pinning the contract Camoufox actually offers, rather
+the first time it ran. Pinning the contract Camoucat actually offers, rather
 than the one that sounded right, is the whole point.
 
 These assert isolation and consistency, never specific values: presets are drawn
@@ -38,7 +38,7 @@ import pytest
 
 pytestmark = pytest.mark.asyncio
 
-# Read-only probes. `page.evaluate` in Camoufox reads values; it does not run
+# Read-only probes. `page.evaluate` in Camoucat reads values; it does not run
 # script in the page's world, which is the whole point of the fork.
 PROBES = {
     "userAgent": "navigator.userAgent",
@@ -79,9 +79,9 @@ async def test_plain_contexts_inherit_the_browser_fingerprint(binary):
     and two of them must agree. Two tabs of one machine that disagreed would be
     the leak, not the feature.
     """
-    from camoufox.async_api import AsyncCamoufox
+    from camoucat.async_api import AsyncCamoucat
 
-    async with AsyncCamoufox(executable_path=str(binary), headless=True,
+    async with AsyncCamoucat(executable_path=str(binary), headless=True,
                              i_know_what_im_doing=True) as browser:
         ctx_a, page_a = await open_page(browser)
         ctx_b, page_b = await open_page(browser)
@@ -103,10 +103,10 @@ async def test_injected_contexts_each_get_their_own_fingerprint(binary):
     If these come back identical, per-context injection has degraded to
     process-global -- which passes every single-context test there is.
     """
-    from camoufox.async_api import AsyncCamoufox, AsyncNewContext
+    from camoucat.async_api import AsyncCamoucat, AsyncNewContext
 
     # Contexts on another OS need the canvas covered (cross-os-canvas-is-the-rfp-placeholder).
-    async with AsyncCamoufox(executable_path=str(binary), headless=True, canvas_noise=True,
+    async with AsyncCamoucat(executable_path=str(binary), headless=True, canvas_noise=True,
                              i_know_what_im_doing=True) as browser:
         ctx_a = await AsyncNewContext(browser, os="macos")
         ctx_b = await AsyncNewContext(browser, os="linux")
@@ -130,10 +130,10 @@ async def test_an_injected_context_does_not_leak_into_a_plain_one(binary):
     A per-context value implemented as a process-global would change the
     browser's identity for everyone the moment the first context set it.
     """
-    from camoufox.async_api import AsyncCamoufox, AsyncNewContext
+    from camoucat.async_api import AsyncCamoucat, AsyncNewContext
 
     # Contexts on another OS need the canvas covered (cross-os-canvas-is-the-rfp-placeholder).
-    async with AsyncCamoufox(executable_path=str(binary), headless=True, canvas_noise=True,
+    async with AsyncCamoucat(executable_path=str(binary), headless=True, canvas_noise=True,
                              i_know_what_im_doing=True) as browser:
         plain_ctx, plain_page = await open_page(browser)
         before = await probe(plain_page)
@@ -160,9 +160,9 @@ async def test_a_context_is_internally_coherent(binary):
     more detectable than any single wrong value, because it cannot happen on a
     real machine.
     """
-    from camoufox.async_api import AsyncCamoufox
+    from camoucat.async_api import AsyncCamoucat
 
-    async with AsyncCamoufox(executable_path=str(binary), headless=True, os="macos",
+    async with AsyncCamoucat(executable_path=str(binary), headless=True, os="macos",
                              i_know_what_im_doing=True) as browser:
         context, page = await open_page(browser)
         values = await probe(page)
@@ -177,14 +177,14 @@ async def test_a_context_is_internally_coherent(binary):
     assert int(values.get("screenHeight") or 0) > 1, (
         f"screen height is {values.get('screenHeight')!r}. A 1x1 virtual display root "
         "must never clamp the generated screen -- see the `not virtual_display` guards "
-        "in the camoufox package's utils.py."
+        "in the camoucat package's utils.py."
     )
 
 
 async def test_closing_one_context_does_not_disturb_another(binary):
-    from camoufox.async_api import AsyncCamoufox
+    from camoucat.async_api import AsyncCamoucat
 
-    async with AsyncCamoufox(executable_path=str(binary), headless=True,
+    async with AsyncCamoucat(executable_path=str(binary), headless=True,
                              i_know_what_im_doing=True) as browser:
         ctx_a, page_a = await open_page(browser)
         ctx_b, page_b = await open_page(browser)
@@ -200,7 +200,7 @@ async def test_closing_one_context_does_not_disturb_another(binary):
 
 
 # The whole fingerprint a site computes, run by the page itself: Playwright's
-# evaluate runs in Camoufox's isolated world, which may not read audio sample
+# evaluate runs in Camoucat's isolated world, which may not read audio sample
 # data, so the page writes its result into the DOM for the test to read.
 FONT_CANDIDATES = [
     "Arial", "Arial Black", "Calibri", "Cambria", "Candara", "Consolas", "Constantia",
@@ -298,9 +298,9 @@ async def full_fingerprint(page) -> dict:
     APIs exist only in a secure context, which about:blank content is not.
     """
     html = FINGERPRINT_PAGE.replace("FONTS", json.dumps(FONT_CANDIDATES))
-    await page.route("https://fingerprint.camoufox.test/",
+    await page.route("https://fingerprint.camoucat.test/",
                      lambda route: route.fulfill(content_type="text/html", body=html))
-    await page.goto("https://fingerprint.camoufox.test/")
+    await page.goto("https://fingerprint.camoucat.test/")
     for _ in range(60):
         result = await page.evaluate("document.documentElement.dataset.fingerprint || null")
         if result:
@@ -321,10 +321,10 @@ async def test_two_browsers_get_different_fingerprints(binary):
     the GPU together cannot. The audio hash is the same on both: it is the
     host CPU's, as on stock (ci/tribal-rules.yml: audio-is-not-noised).
     """
-    from camoufox.async_api import AsyncCamoufox
+    from camoucat.async_api import AsyncCamoucat
 
     async def one() -> dict:
-        async with AsyncCamoufox(executable_path=str(binary), headless=True,
+        async with AsyncCamoucat(executable_path=str(binary), headless=True,
                                  i_know_what_im_doing=True) as browser:
             context, page = await open_page(browser)
             fingerprint = await full_fingerprint(page)
@@ -338,14 +338,14 @@ async def test_two_browsers_get_different_fingerprints(binary):
 
 async def test_a_context_survives_its_sibling_browser(binary):
     """Two browsers are two processes; one closing must not affect the other."""
-    from camoufox.async_api import AsyncCamoufox
+    from camoucat.async_api import AsyncCamoucat
 
-    async with AsyncCamoufox(executable_path=str(binary), headless=True,
+    async with AsyncCamoucat(executable_path=str(binary), headless=True,
                              i_know_what_im_doing=True) as keeper:
         ctx_keep, page_keep = await open_page(keeper)
         before = await probe(page_keep)
 
-        async with AsyncCamoufox(executable_path=str(binary), headless=True,
+        async with AsyncCamoucat(executable_path=str(binary), headless=True,
                                  i_know_what_im_doing=True) as transient:
             ctx_t, page_t = await open_page(transient)
             await probe(page_t)
@@ -363,9 +363,9 @@ async def test_pages_in_one_context_share_its_fingerprint(binary):
     Two pages in one context must agree, or the boundary has been drawn in the
     wrong place and a site could tell two of its own tabs apart.
     """
-    from camoufox.async_api import AsyncCamoufox
+    from camoucat.async_api import AsyncCamoucat
 
-    async with AsyncCamoufox(executable_path=str(binary), headless=True,
+    async with AsyncCamoucat(executable_path=str(binary), headless=True,
                              i_know_what_im_doing=True) as browser:
         context = await browser.new_context()
         page_one = await context.new_page()

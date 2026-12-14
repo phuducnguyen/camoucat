@@ -1,7 +1,7 @@
 r"""
 Fullscreen entered in the first seconds after launch fills the screen.
 
-CamoufoxWindow.sys.mjs holds the window at the identity's size for five
+CamoucatWindow.sys.mjs holds the window at the identity's size for five
 seconds after launch, undoing the window manager's placement and maximize.
 It answered every resize, so a page that went fullscreen in that window was
 resized straight back out of it, and a find bar opened then made the window
@@ -30,12 +30,12 @@ INNER = [1200, 700]
 
 
 async def probe(binary):
-    from camoufox.async_api import AsyncCamoufox
+    from camoucat.async_api import AsyncCamoucat
 
     config = {"screen.width": SCREEN[0], "screen.height": SCREEN[1],
               "screen.availWidth": SCREEN[0], "screen.availHeight": SCREEN[1],
               "window.innerWidth": INNER[0], "window.innerHeight": INNER[1]}
-    async with AsyncCamoufox(headless=True, executable_path=str(binary), config=config,
+    async with AsyncCamoucat(headless=True, executable_path=str(binary), config=config,
                              i_know_what_im_doing=True) as browser:
         page = await browser.new_page()
         await page.set_content("<button onclick='document.documentElement.requestFullscreen()'>fs</button>")

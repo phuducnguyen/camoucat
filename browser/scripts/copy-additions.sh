@@ -26,14 +26,14 @@ run() {
 # Apply most recent `settings` repository files
 run 'mkdir -p lw'
 pushd lw > /dev/null
-run 'cp -v ../../settings/camoufox.cfg .'
+run 'cp -v ../../settings/camoucat.cfg .'
 run 'cp -v ../../settings/defaults/pref/local-settings.js .'
 run 'cp -v ../../settings/properties.json .'
 run 'touch moz.build'
 popd > /dev/null
 
 # Generate Assets.car for macOS builds (if on macOS) or ensure it exists
-if [[ ! -f ../additions/browser/branding/camoufox/Assets.car ]]; then
+if [[ ! -f ../additions/browser/branding/camoucat/Assets.car ]]; then
     echo "Generating Assets.car..."
     bash ../scripts/generate-assets-car.sh
 fi

@@ -9,8 +9,8 @@ a principal the system principal cannot join), so goto() timed out on every
 about: page and none could be evaluated (#1108).
 
 Run against a specific build:
-    CAMOUFOX_EXECUTABLE_PATH=/path/to/camoufox-bin python browser/tests/playwright/patches/about-pages-load.py
-(without the env var it uses the camoufox-managed browser download.)
+    CAMOUCAT_EXECUTABLE_PATH=/path/to/camoucat-bin python browser/tests/playwright/patches/about-pages-load.py
+(without the env var it uses the in-tree build.)
 
 What PASS means, for each page, each on a new page of one browser:
     * goto() returns, with the page at that URL (whatever fragment the page
@@ -23,11 +23,11 @@ import asyncio
 import sys
 from urllib.parse import urldefrag
 
-from camoufox.async_api import AsyncCamoufox
+from camoucat.async_api import AsyncCamoucat
 from helpers import launch_kwargs
 
 ABOUT_PAGES = ("about:config", "about:debugging", "about:robots", "about:license")
-WEB_URL = "https://about-pages.camoufox.test/"
+WEB_URL = "https://about-pages.camoucat.test/"
 # A working load takes well under a second; a page agent that never starts
 # leaves goto() waiting for its whole timeout.
 TIMEOUT_MS = 15_000
@@ -35,7 +35,7 @@ TIMEOUT_MS = 15_000
 
 async def main() -> int:
     passed = True
-    async with AsyncCamoufox(**launch_kwargs(os="linux")) as browser:
+    async with AsyncCamoucat(**launch_kwargs(os="linux")) as browser:
         for url in ABOUT_PAGES:
             page = await browser.new_page()
             await page.route(WEB_URL, lambda route: route.fulfill(
