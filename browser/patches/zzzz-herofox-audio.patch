@@ -2,7 +2,7 @@ diff --git a/dom/media/systemservices/HeroAudioPipe.cpp b/dom/media/systemservic
 new file mode 100644
 --- /dev/null
 +++ b/dom/media/systemservices/HeroAudioPipe.cpp
-@@ -0,0 +1,247 @@
+@@ -0,0 +1,242 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -17,6 +17,8 @@ new file mode 100644
 +#include "mozilla/fallible.h"
 +
 +#ifdef XP_WIN
++#  include <winsock2.h>
++#  include <ws2tcpip.h>
 +#  include <windows.h>
 +#endif
 +
@@ -35,9 +37,18 @@ new file mode 100644
 +/*static*/ bool HeroAudioPipe::Served() {
 +#ifdef XP_WIN
 +  return MaskConfig::GetString("camera.profile") &&
-+         MaskConfig::GetBool("camera.audio");
++         MaskConfig::GetBool("camera.audio") && Port() != 0;
 +#else
 +  return false;
++#endif
++}
++
++/*static*/ uint16_t HeroAudioPipe::Port() {
++#ifdef XP_WIN
++  const uint32_t port = MaskConfig::GetUint32("camera.audioPort").value_or(0);
++  return port > 0 && port <= 65535 ? static_cast<uint16_t>(port) : 0;
++#else
++  return 0;
 +#endif
 +}
 +
@@ -53,42 +64,10 @@ new file mode 100644
 +  return channels ? channels : kDefaultChannels;
 +}
 +
-+/*static*/ nsString HeroAudioPipe::PipeName() {
-+#ifdef XP_WIN
-+  const auto profile = MaskConfig::GetString("camera.profile");
-+  if (!profile) {
-+    return u""_ns;
-+  }
-+  nsString pipe(u"\\\\.\\pipe\\hero-audio-"_ns);
-+  pipe.Append(NS_ConvertUTF8toUTF16(profile->c_str()));
-+  pipe.Append(u"-mic"_ns);
-+  return pipe;
-+#else
-+  return u""_ns;
-+#endif
-+}
-+
 +#ifdef XP_WIN
 +namespace {
 +
 +constexpr size_t kHeaderLength = 24;
-+constexpr int kConnectAttempts = 400;
-+
-+bool ReadExact(HANDLE aHandle, uint8_t* aData, size_t aLength) {
-+  size_t read = 0;
-+  while (read < aLength) {
-+    DWORD chunk = 0;
-+    if (!ReadFile(aHandle, aData + read, static_cast<DWORD>(aLength - read),
-+                  &chunk, nullptr)) {
-+      return false;
-+    }
-+    if (chunk == 0) {
-+      return false;
-+    }
-+    read += chunk;
-+  }
-+  return true;
-+}
 +
 +uint32_t LittleEndian32(const uint8_t* aData) {
 +  return static_cast<uint32_t>(aData[0]) |
@@ -97,17 +76,40 @@ new file mode 100644
 +         (static_cast<uint32_t>(aData[3]) << 24);
 +}
 +
++bool ReadExact(SOCKET aSocket, uint8_t* aData, size_t aLength,
++               const std::atomic<bool>& aStop) {
++  size_t read = 0;
++  while (read < aLength) {
++    if (aStop) {
++      return false;
++    }
++    int chunk = recv(aSocket, reinterpret_cast<char*>(aData + read),
++                     static_cast<int>(std::min<size_t>(aLength - read, 16384)),
++                     0);
++    if (chunk > 0) {
++      read += static_cast<size_t>(chunk);
++      continue;
++    }
++    if (chunk == 0) {
++      return false;
++    }
++    const int err = WSAGetLastError();
++    if (err == WSAETIMEDOUT || err == WSAEWOULDBLOCK) {
++      continue;
++    }
++    return false;
++  }
++  return true;
++}
++
 +}  // namespace
 +#endif
 +
-+HeroAudioPipe::HeroAudioPipe(const nsAString& aName)
++HeroAudioPipe::HeroAudioPipe()
 +#ifdef XP_WIN
-+    : mName(aName)
++    : mPort(Port())
 +#endif
 +{
-+#ifndef XP_WIN
-+  (void)aName;
-+#endif
 +}
 +
 +HeroAudioPipe::~HeroAudioPipe() { Stop(); }
@@ -131,9 +133,6 @@ new file mode 100644
 +void HeroAudioPipe::Stop() {
 +#ifdef XP_WIN
 +  mStop = true;
-+  if (void* handle = mHandle.exchange(nullptr)) {
-+    ::CloseHandle(reinterpret_cast<HANDLE>(handle));
-+  }
 +  if (mThread) {
 +    if (mThread != PR_GetCurrentThread()) {
 +      PR_JoinThread(mThread);
@@ -169,37 +168,37 @@ new file mode 100644
 +}
 +
 +void HeroAudioPipe::ReadLoop() {
++  WSADATA wsa;
++  if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
++    return;
++  }
 +  const uint32_t expectedRate = SampleRate();
 +  const uint32_t expectedChannels = Channels();
 +  nsTArray<int16_t> chunk;
 +
-+  while (!mStop) {
-+    HANDLE handle = INVALID_HANDLE_VALUE;
-+    for (int attempt = 0; attempt < kConnectAttempts && !mStop; ++attempt) {
-+      handle = ::CreateFileW(
-+          reinterpret_cast<const wchar_t*>(
-+              static_cast<const char16_t*>(mName.get())),
-+          GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-+          OPEN_EXISTING, 0, nullptr);
-+      if (handle != INVALID_HANDLE_VALUE) {
-+        break;
-+      }
++  while (!mStop && mPort != 0) {
++    SOCKET sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
++    if (sock == INVALID_SOCKET) {
 +      ::Sleep(50);
++      continue;
 +    }
-+    if (handle == INVALID_HANDLE_VALUE) {
-+      return;
++    sockaddr_in addr{};
++    addr.sin_family = AF_INET;
++    addr.sin_port = htons(mPort);
++    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
++    if (connect(sock, reinterpret_cast<const sockaddr*>(&addr),
++                sizeof(addr)) != 0) {
++      closesocket(sock);
++      ::Sleep(50);
++      continue;
 +    }
-+    mHandle = reinterpret_cast<void*>(handle);
-+    if (mStop) {
-+      if (mHandle.exchange(nullptr) == reinterpret_cast<void*>(handle)) {
-+        ::CloseHandle(handle);
-+      }
-+      return;
-+    }
++    DWORD timeoutMs = 250;
++    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO,
++               reinterpret_cast<const char*>(&timeoutMs), sizeof(timeoutMs));
 +
 +    while (!mStop) {
 +      uint8_t header[kHeaderLength];
-+      if (!ReadExact(handle, header, sizeof(header))) {
++      if (!ReadExact(sock, header, sizeof(header), mStop)) {
 +        break;
 +      }
 +      if (memcmp(header, "HFA1", 4) != 0) {
@@ -217,8 +216,8 @@ new file mode 100644
 +      if (!chunk.SetLength(sampleCount, fallible)) {
 +        break;
 +      }
-+      if (!ReadExact(handle, reinterpret_cast<uint8_t*>(chunk.Elements()),
-+                     dataLength)) {
++      if (!ReadExact(sock, reinterpret_cast<uint8_t*>(chunk.Elements()),
++                     dataLength, mStop)) {
 +        break;
 +      }
 +      {
@@ -234,18 +233,14 @@ new file mode 100644
 +        (void)mSamples.AppendElements(chunk.Elements(), chunk.Length());
 +      }
 +    }
-+
-+    if (mHandle.exchange(nullptr) == reinterpret_cast<void*>(handle)) {
-+      ::CloseHandle(handle);
-+    }
-+    if (mStop) {
-+      return;
-+    }
-+    // Give the launcher a moment to recreate the server after a reconnect.
-+    for (int attempt = 0; attempt < 20 && !mStop; ++attempt) {
-+      ::Sleep(50);
++    closesocket(sock);
++    if (!mStop) {
++      for (int attempt = 0; attempt < 20 && !mStop; ++attempt) {
++        ::Sleep(50);
++      }
 +    }
 +  }
++  WSACleanup();
 +}
 +#endif
 +
@@ -254,7 +249,7 @@ diff --git a/dom/media/systemservices/HeroAudioPipe.h b/dom/media/systemservices
 new file mode 100644
 --- /dev/null
 +++ b/dom/media/systemservices/HeroAudioPipe.h
-@@ -0,0 +1,67 @@
+@@ -0,0 +1,69 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -265,7 +260,6 @@ new file mode 100644
 +#include "mozilla/Mutex.h"
 +#include "mozilla/ThreadSafety.h"
 +#include "nsISupportsImpl.h"
-+#include "nsString.h"
 +#include "nsTArray.h"
 +
 +#ifdef XP_WIN
@@ -276,27 +270,31 @@ new file mode 100644
 +namespace mozilla {
 +
 +/**
-+ * The launcher's microphone for a Hero Browser profile: a named pipe carrying
-+ * 48 kHz mono signed-16-bit PCM chunks. A reader thread fills a bounded ring
-+ * buffer; MediaEngineFakeAudioSource pulls it on the media graph thread and
-+ * falls back to silence when the buffer has no data. The host's real
-+ * microphone is never read while this pipe is served.
++ * The launcher's microphone for a Hero Browser profile: a loopback TCP stream
++ * carrying 48 kHz mono signed-16-bit PCM chunks. A reader thread fills a
++ * bounded buffer; MediaEngineFakeAudioSource pulls it on the media graph
++ * thread and falls back to silence when the buffer has no data. The host's
++ * real microphone is never read while this pipe is served.
++ *
++ * Loopback sockets are used rather than a named pipe because this code runs
++ * in the sandboxed content process, which cannot open the launcher's pipes.
 + */
 +class HeroAudioPipe {
 + public:
 +  NS_INLINE_DECL_THREADSAFE_REFCOUNTING(HeroAudioPipe)
 +
-+  /// True when the launcher's audio pipe is configured for this profile.
++  /// True when the launcher's audio stream is configured for this profile.
 +  static bool Served();
-+  static nsString PipeName();
++  /// The loopback port the launcher listens on, or 0 when not configured.
++  static uint16_t Port();
 +  static uint32_t SampleRate();
 +  static uint32_t Channels();
 +
-+  explicit HeroAudioPipe(const nsAString& aName);
++  HeroAudioPipe();
 +
-+  /// Opens the pipe and starts reading chunks.
++  /// Opens the stream and starts reading chunks.
 +  void Start();
-+  /// Closes the pipe and joins the reader. Safe to call more than once.
++  /// Stops the reader. Safe to call more than once.
 +  void Stop();
 +
 +  /// Fills `aOut` with `aCount` mono samples. Available samples are copied and
@@ -309,9 +307,8 @@ new file mode 100644
 +#ifdef XP_WIN
 +  static void ReadLoopTrampoline(void* aArg);
 +  void ReadLoop();
-+  const nsString mName;
++  const uint16_t mPort;
 +  std::atomic<bool> mStop{false};
-+  std::atomic<void*> mHandle{nullptr};
 +  PRThread* mThread = nullptr;
 +#endif
 +
@@ -396,18 +393,15 @@ diff --git a/dom/media/webrtc/MediaEngineFake.cpp b/dom/media/webrtc/MediaEngine
  
  nsString MediaEngineFakeAudioSource::GetUUID() {
    return u"B7CBD7C1-53EF-42F9-8353-73F61C70C092"_ns;
-@@ -564,8 +577,17 @@
+@@ -564,8 +577,14 @@
    MOZ_ASSERT(mTrack, "SetTrack() must happen before Start()");
  
    if (!mPullListener) {
 +    RefPtr<HeroAudioPipe> pipe;
-+    if (mUseLauncherAudio) {
-+      const nsString name = HeroAudioPipe::PipeName();
-+      if (!name.IsEmpty()) {
-+        pipe = new HeroAudioPipe(name);
-+        pipe->Start();
-+        mPipe = pipe;
-+      }
++    if (mUseLauncherAudio && HeroAudioPipe::Port() != 0) {
++      pipe = new HeroAudioPipe();
++      pipe->Start();
++      mPipe = pipe;
 +    }
      mPullListener = MakeAndAddRef<AudioSourcePullListener>(
 -        mTrack, mPrincipalHandle, mFrequency);
@@ -415,7 +409,7 @@ diff --git a/dom/media/webrtc/MediaEngineFake.cpp b/dom/media/webrtc/MediaEngine
    }
  
    mState = kStarted;
-@@ -599,6 +621,10 @@
+@@ -599,6 +618,10 @@
          track->RemoveListener(listener);
          track->SetPullingEnabled(false);
        }));
@@ -426,7 +420,7 @@ diff --git a/dom/media/webrtc/MediaEngineFake.cpp b/dom/media/webrtc/MediaEngine
    return NS_OK;
  }
  
-@@ -619,7 +645,11 @@
+@@ -619,7 +642,11 @@
    bufferSize *= delta;
    RefPtr<SharedBuffer> buffer = SharedBuffer::Create(bufferSize);
    int16_t* dest = static_cast<int16_t*>(buffer->Data());
@@ -439,7 +433,7 @@ diff --git a/dom/media/webrtc/MediaEngineFake.cpp b/dom/media/webrtc/MediaEngine
    AutoTArray<const int16_t*, 1> channels;
    channels.AppendElement(dest);
    segment.AppendFrames(buffer.forget(), channels, delta, mPrincipalHandle);
-@@ -746,7 +776,8 @@
+@@ -746,7 +773,8 @@
        return MakeRefPtr<MediaEngineFakeVideoSource>(facing, identity);
      }
      case MediaSourceEnum::Microphone:
@@ -449,7 +443,7 @@ diff --git a/dom/media/webrtc/MediaEngineFake.cpp b/dom/media/webrtc/MediaEngine
      default:
        MOZ_ASSERT_UNREACHABLE("Unsupported source type");
        return nullptr;
-@@ -762,7 +793,8 @@
+@@ -762,7 +790,8 @@
            static_cast<const MediaEngineFakeVideoSource*>(aSource));
      case MediaSourceEnum::Microphone:
        // No main thread members that need to be deep cloned.
