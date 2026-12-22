@@ -2,8 +2,6 @@ diff --git a/dom/media/systemservices/HeroAudioPipe.cpp b/dom/media/systemservic
 new file mode 100644
 --- /dev/null
 +++ b/dom/media/systemservices/HeroAudioPipe.cpp
---- /dev/null
-+++ b/dom/media/systemservices/HeroAudioPipe.cpp
 @@ -0,0 +1,247 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -256,8 +254,6 @@ diff --git a/dom/media/systemservices/HeroAudioPipe.h b/dom/media/systemservices
 new file mode 100644
 --- /dev/null
 +++ b/dom/media/systemservices/HeroAudioPipe.h
---- /dev/null
-+++ b/dom/media/systemservices/HeroAudioPipe.h
 @@ -0,0 +1,67 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
@@ -329,14 +325,14 @@ new file mode 100644
 diff --git a/dom/media/systemservices/moz.build b/dom/media/systemservices/moz.build
 --- a/dom/media/systemservices/moz.build
 +++ b/dom/media/systemservices/moz.build
-@@ -111,6 +111,7 @@
+@@ -110,6 +110,7 @@
+ ]
  SOURCES += [
      "FakeVideoSource.cpp",
-     "HeroCameraPipe.cpp",
 +    "HeroAudioPipe.cpp",
+     "HeroCameraPipe.cpp",
  ]
  
- # Hero Browser: the camera pipe, device list and factory read the identity.
 diff --git a/dom/media/webrtc/MediaEngineFake.cpp b/dom/media/webrtc/MediaEngineFake.cpp
 --- a/dom/media/webrtc/MediaEngineFake.cpp
 +++ b/dom/media/webrtc/MediaEngineFake.cpp
