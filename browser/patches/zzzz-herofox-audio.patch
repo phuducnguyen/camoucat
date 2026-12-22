@@ -1,0 +1,465 @@
+diff --git a/dom/media/systemservices/HeroAudioPipe.cpp b/dom/media/systemservices/HeroAudioPipe.cpp
+new file mode 100644
+--- /dev/null
++++ b/dom/media/systemservices/HeroAudioPipe.cpp
+--- /dev/null
++++ b/dom/media/systemservices/HeroAudioPipe.cpp
+@@ -0,0 +1,247 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#include "HeroAudioPipe.h"
++
++#include <algorithm>
++#include <cstring>
++
++#include "MaskConfig.hpp"
++#include "mozilla/RefPtr.h"
++#include "mozilla/fallible.h"
++
++#ifdef XP_WIN
++#  include <windows.h>
++#endif
++
++namespace mozilla {
++
++namespace {
++
++constexpr uint32_t kDefaultSampleRate = 48000;
++constexpr uint32_t kDefaultChannels = 1;
++// Keep at most two seconds buffered so a stalled graph cannot grow memory forever.
++constexpr size_t kMaxBufferedSamples = 96000;
++constexpr uint32_t kMaxChunkBytes = 16384;
++
++}  // namespace
++
++/*static*/ bool HeroAudioPipe::Served() {
++#ifdef XP_WIN
++  return MaskConfig::GetString("camera.profile") &&
++         MaskConfig::GetBool("camera.audio");
++#else
++  return false;
++#endif
++}
++
++/*static*/ uint32_t HeroAudioPipe::SampleRate() {
++  const uint32_t rate =
++      MaskConfig::GetUint32("camera.audioRate").value_or(kDefaultSampleRate);
++  return rate ? rate : kDefaultSampleRate;
++}
++
++/*static*/ uint32_t HeroAudioPipe::Channels() {
++  const uint32_t channels =
++      MaskConfig::GetUint32("camera.audioChannels").value_or(kDefaultChannels);
++  return channels ? channels : kDefaultChannels;
++}
++
++/*static*/ nsString HeroAudioPipe::PipeName() {
++#ifdef XP_WIN
++  const auto profile = MaskConfig::GetString("camera.profile");
++  if (!profile) {
++    return u""_ns;
++  }
++  nsString pipe(u"\\\\.\\pipe\\hero-audio-"_ns);
++  pipe.Append(NS_ConvertUTF8toUTF16(profile->c_str()));
++  pipe.Append(u"-mic"_ns);
++  return pipe;
++#else
++  return u""_ns;
++#endif
++}
++
++#ifdef XP_WIN
++namespace {
++
++constexpr size_t kHeaderLength = 24;
++constexpr int kConnectAttempts = 400;
++
++bool ReadExact(HANDLE aHandle, uint8_t* aData, size_t aLength) {
++  size_t read = 0;
++  while (read < aLength) {
++    DWORD chunk = 0;
++    if (!ReadFile(aHandle, aData + read, static_cast<DWORD>(aLength - read),
++                  &chunk, nullptr)) {
++      return false;
++    }
++    if (chunk == 0) {
++      return false;
++    }
++    read += chunk;
++  }
++  return true;
++}
++
++uint32_t LittleEndian32(const uint8_t* aData) {
++  return static_cast<uint32_t>(aData[0]) |
++         (static_cast<uint32_t>(aData[1]) << 8) |
++         (static_cast<uint32_t>(aData[2]) << 16) |
++         (static_cast<uint32_t>(aData[3]) << 24);
++}
++
++}  // namespace
++#endif
++
++HeroAudioPipe::HeroAudioPipe(const nsAString& aName)
++#ifdef XP_WIN
++    : mName(aName)
++#endif
++{
++#ifndef XP_WIN
++  (void)aName;
++#endif
++}
++
++HeroAudioPipe::~HeroAudioPipe() { Stop(); }
++
++void HeroAudioPipe::Start() {
++#ifdef XP_WIN
++  if (mThread) {
++    return;
++  }
++  mStop = false;
++  AddRef();
++  mThread = PR_CreateThread(PR_USER_THREAD, &HeroAudioPipe::ReadLoopTrampoline,
++                            this, PR_PRIORITY_NORMAL, PR_LOCAL_THREAD,
++                            PR_JOINABLE_THREAD, 0);
++  if (!mThread) {
++    Release();
++  }
++#endif
++}
++
++void HeroAudioPipe::Stop() {
++#ifdef XP_WIN
++  mStop = true;
++  if (void* handle = mHandle.exchange(nullptr)) {
++    ::CloseHandle(reinterpret_cast<HANDLE>(handle));
++  }
++  if (mThread) {
++    if (mThread != PR_GetCurrentThread()) {
++      PR_JoinThread(mThread);
++    }
++    mThread = nullptr;
++  }
++#endif
++}
++
++void HeroAudioPipe::ReadSamples(int16_t* aOut, size_t aCount) {
++  if (!aOut || aCount == 0) {
++    return;
++  }
++  size_t copied = 0;
++  {
++    MutexAutoLock lock(mMutex);
++    copied = std::min(aCount, mSamples.Length());
++    if (copied > 0) {
++      memcpy(aOut, mSamples.Elements(), copied * sizeof(int16_t));
++      mSamples.RemoveElementsAt(0, copied);
++    }
++  }
++  if (copied < aCount) {
++    memset(aOut + copied, 0, (aCount - copied) * sizeof(int16_t));
++  }
++}
++
++#ifdef XP_WIN
++/*static*/ void HeroAudioPipe::ReadLoopTrampoline(void* aArg) {
++  HeroAudioPipe* self = static_cast<HeroAudioPipe*>(aArg);
++  self->ReadLoop();
++  self->Release();
++}
++
++void HeroAudioPipe::ReadLoop() {
++  const uint32_t expectedRate = SampleRate();
++  const uint32_t expectedChannels = Channels();
++  nsTArray<int16_t> chunk;
++
++  while (!mStop) {
++    HANDLE handle = INVALID_HANDLE_VALUE;
++    for (int attempt = 0; attempt < kConnectAttempts && !mStop; ++attempt) {
++      handle = ::CreateFileW(
++          reinterpret_cast<const wchar_t*>(
++              static_cast<const char16_t*>(mName.get())),
++          GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
++          OPEN_EXISTING, 0, nullptr);
++      if (handle != INVALID_HANDLE_VALUE) {
++        break;
++      }
++      ::Sleep(50);
++    }
++    if (handle == INVALID_HANDLE_VALUE) {
++      return;
++    }
++    mHandle = reinterpret_cast<void*>(handle);
++    if (mStop) {
++      if (mHandle.exchange(nullptr) == reinterpret_cast<void*>(handle)) {
++        ::CloseHandle(handle);
++      }
++      return;
++    }
++
++    while (!mStop) {
++      uint8_t header[kHeaderLength];
++      if (!ReadExact(handle, header, sizeof(header))) {
++        break;
++      }
++      if (memcmp(header, "HFA1", 4) != 0) {
++        break;
++      }
++      const uint32_t rate = LittleEndian32(header + 4);
++      const uint32_t channels = LittleEndian32(header + 8);
++      const uint32_t dataLength = LittleEndian32(header + 12);
++      if (rate != expectedRate || channels != expectedChannels ||
++          dataLength == 0 || (dataLength & 1) ||
++          dataLength > kMaxChunkBytes) {
++        break;
++      }
++      const size_t sampleCount = dataLength / sizeof(int16_t);
++      if (!chunk.SetLength(sampleCount, fallible)) {
++        break;
++      }
++      if (!ReadExact(handle, reinterpret_cast<uint8_t*>(chunk.Elements()),
++                     dataLength)) {
++        break;
++      }
++      {
++        MutexAutoLock lock(mMutex);
++        if (mSamples.Length() + chunk.Length() > kMaxBufferedSamples) {
++          size_t drop = mSamples.Length() + chunk.Length() - kMaxBufferedSamples;
++          if (drop > mSamples.Length()) {
++            mSamples.Clear();
++          } else {
++            mSamples.RemoveElementsAt(0, drop);
++          }
++        }
++        (void)mSamples.AppendElements(chunk.Elements(), chunk.Length());
++      }
++    }
++
++    if (mHandle.exchange(nullptr) == reinterpret_cast<void*>(handle)) {
++      ::CloseHandle(handle);
++    }
++    if (mStop) {
++      return;
++    }
++    // Give the launcher a moment to recreate the server after a reconnect.
++    for (int attempt = 0; attempt < 20 && !mStop; ++attempt) {
++      ::Sleep(50);
++    }
++  }
++}
++#endif
++
++}  // namespace mozilla
+diff --git a/dom/media/systemservices/HeroAudioPipe.h b/dom/media/systemservices/HeroAudioPipe.h
+new file mode 100644
+--- /dev/null
++++ b/dom/media/systemservices/HeroAudioPipe.h
+--- /dev/null
++++ b/dom/media/systemservices/HeroAudioPipe.h
+@@ -0,0 +1,67 @@
++/* This Source Code Form is subject to the terms of the Mozilla Public
++ * License, v. 2.0. If a copy of the MPL was not distributed with this
++ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
++
++#ifndef DOM_MEDIA_SYSTEMSERVICES_HEROAUDIOPIPE_H_
++#define DOM_MEDIA_SYSTEMSERVICES_HEROAUDIOPIPE_H_
++
++#include "mozilla/Mutex.h"
++#include "mozilla/ThreadSafety.h"
++#include "nsISupportsImpl.h"
++#include "nsString.h"
++#include "nsTArray.h"
++
++#ifdef XP_WIN
++#  include <atomic>
++#  include "prthread.h"
++#endif
++
++namespace mozilla {
++
++/**
++ * The launcher's microphone for a Hero Browser profile: a named pipe carrying
++ * 48 kHz mono signed-16-bit PCM chunks. A reader thread fills a bounded ring
++ * buffer; MediaEngineFakeAudioSource pulls it on the media graph thread and
++ * falls back to silence when the buffer has no data. The host's real
++ * microphone is never read while this pipe is served.
++ */
++class HeroAudioPipe {
++ public:
++  NS_INLINE_DECL_THREADSAFE_REFCOUNTING(HeroAudioPipe)
++
++  /// True when the launcher's audio pipe is configured for this profile.
++  static bool Served();
++  static nsString PipeName();
++  static uint32_t SampleRate();
++  static uint32_t Channels();
++
++  explicit HeroAudioPipe(const nsAString& aName);
++
++  /// Opens the pipe and starts reading chunks.
++  void Start();
++  /// Closes the pipe and joins the reader. Safe to call more than once.
++  void Stop();
++
++  /// Fills `aOut` with `aCount` mono samples. Available samples are copied and
++  /// the rest is silence, so a fast consumer never starves the track.
++  void ReadSamples(int16_t* aOut, size_t aCount);
++
++ private:
++  ~HeroAudioPipe();
++
++#ifdef XP_WIN
++  static void ReadLoopTrampoline(void* aArg);
++  void ReadLoop();
++  const nsString mName;
++  std::atomic<bool> mStop{false};
++  std::atomic<void*> mHandle{nullptr};
++  PRThread* mThread = nullptr;
++#endif
++
++  Mutex mMutex{"HeroAudioPipe::mMutex"};
++  nsTArray<int16_t> mSamples MOZ_GUARDED_BY(mMutex);
++};
++
++}  // namespace mozilla
++
++#endif  // DOM_MEDIA_SYSTEMSERVICES_HEROAUDIOPIPE_H_
+diff --git a/dom/media/systemservices/moz.build b/dom/media/systemservices/moz.build
+--- a/dom/media/systemservices/moz.build
++++ b/dom/media/systemservices/moz.build
+@@ -111,6 +111,7 @@
+ SOURCES += [
+     "FakeVideoSource.cpp",
+     "HeroCameraPipe.cpp",
++    "HeroAudioPipe.cpp",
+ ]
+ 
+ # Hero Browser: the camera pipe, device list and factory read the identity.
+diff --git a/dom/media/webrtc/MediaEngineFake.cpp b/dom/media/webrtc/MediaEngineFake.cpp
+--- a/dom/media/webrtc/MediaEngineFake.cpp
++++ b/dom/media/webrtc/MediaEngineFake.cpp
+@@ -6,6 +6,7 @@
+ 
+ #include "MaskConfig.hpp"
+ #include "AudioDeviceInfo.h"
++#include "HeroAudioPipe.h"
+ 
+ #include "AudioSegment.h"
+ #include "FakeVideoSource.h"
+@@ -418,11 +419,15 @@
+  public:
+   AudioSourcePullListener(RefPtr<SourceMediaTrack> aTrack,
+                           const PrincipalHandle& aPrincipalHandle,
+-                          uint32_t aFrequency)
++                          uint32_t aFrequency,
++                          RefPtr<HeroAudioPipe> aPipe = nullptr)
+       : mTrack(std::move(aTrack)),
+         mPrincipalHandle(aPrincipalHandle),
+-        mSineGenerator(MakeUnique<SineWaveGenerator<int16_t>>(
+-            mTrack->mSampleRate, aFrequency)) {
++        mPipe(std::move(aPipe)),
++        mSineGenerator(mPipe
++                           ? nullptr
++                           : MakeUnique<SineWaveGenerator<int16_t>>(
++                                 mTrack->mSampleRate, aFrequency)) {
+     MOZ_COUNT_CTOR(AudioSourcePullListener);
+   }
+ 
+@@ -433,6 +438,8 @@
+ 
+   const RefPtr<SourceMediaTrack> mTrack;
+   const PrincipalHandle mPrincipalHandle;
++  // Hero Browser: when set, the microphone comes from the launcher's pipe.
++  const RefPtr<HeroAudioPipe> mPipe;
+   const UniquePtr<SineWaveGenerator<int16_t>> mSineGenerator;
+ };
+ 
+@@ -441,7 +448,7 @@
+  */
+ class MediaEngineFakeAudioSource : public MediaEngineSource {
+  public:
+-  MediaEngineFakeAudioSource() = default;
++  explicit MediaEngineFakeAudioSource(bool aUseLauncherAudio = false);
+ 
+   static nsString GetUUID();
+   static nsString GetGroupId();
+@@ -473,8 +480,14 @@
+   RefPtr<SourceMediaTrack> mTrack;
+   PrincipalHandle mPrincipalHandle = PRINCIPAL_HANDLE_NONE;
+   uint32_t mFrequency = 1000;
++  bool mUseLauncherAudio = false;
++  RefPtr<HeroAudioPipe> mPipe;
+   RefPtr<AudioSourcePullListener> mPullListener;
+ };
++
++MediaEngineFakeAudioSource::MediaEngineFakeAudioSource(
++    bool aUseLauncherAudio)
++    : mUseLauncherAudio(aUseLauncherAudio) {}
+ 
+ nsString MediaEngineFakeAudioSource::GetUUID() {
+   return u"B7CBD7C1-53EF-42F9-8353-73F61C70C092"_ns;
+@@ -564,8 +577,17 @@
+   MOZ_ASSERT(mTrack, "SetTrack() must happen before Start()");
+ 
+   if (!mPullListener) {
++    RefPtr<HeroAudioPipe> pipe;
++    if (mUseLauncherAudio) {
++      const nsString name = HeroAudioPipe::PipeName();
++      if (!name.IsEmpty()) {
++        pipe = new HeroAudioPipe(name);
++        pipe->Start();
++        mPipe = pipe;
++      }
++    }
+     mPullListener = MakeAndAddRef<AudioSourcePullListener>(
+-        mTrack, mPrincipalHandle, mFrequency);
++        mTrack, mPrincipalHandle, mFrequency, pipe);
+   }
+ 
+   mState = kStarted;
+@@ -599,6 +621,10 @@
+         track->RemoveListener(listener);
+         track->SetPullingEnabled(false);
+       }));
++  if (mPipe) {
++    mPipe->Stop();
++    mPipe = nullptr;
++  }
+   return NS_OK;
+ }
+ 
+@@ -619,7 +645,11 @@
+   bufferSize *= delta;
+   RefPtr<SharedBuffer> buffer = SharedBuffer::Create(bufferSize);
+   int16_t* dest = static_cast<int16_t*>(buffer->Data());
+-  mSineGenerator->generate(dest, delta);
++  if (mPipe) {
++    mPipe->ReadSamples(dest, static_cast<size_t>(delta));
++  } else {
++    mSineGenerator->generate(dest, delta);
++  }
+   AutoTArray<const int16_t*, 1> channels;
+   channels.AppendElement(dest);
+   segment.AppendFrames(buffer.forget(), channels, delta, mPrincipalHandle);
+@@ -746,7 +776,8 @@
+       return MakeRefPtr<MediaEngineFakeVideoSource>(facing, identity);
+     }
+     case MediaSourceEnum::Microphone:
+-      return MakeRefPtr<MediaEngineFakeAudioSource>();
++      return MakeRefPtr<MediaEngineFakeAudioSource>(
++          ServesIdentityDevices() && HeroAudioPipe::Served());
+     default:
+       MOZ_ASSERT_UNREACHABLE("Unsupported source type");
+       return nullptr;
+@@ -762,7 +793,8 @@
+           static_cast<const MediaEngineFakeVideoSource*>(aSource));
+     case MediaSourceEnum::Microphone:
+       // No main thread members that need to be deep cloned.
+-      return MakeRefPtr<MediaEngineFakeAudioSource>();
++      return MakeRefPtr<MediaEngineFakeAudioSource>(
++          ServesIdentityDevices() && HeroAudioPipe::Served());
+     default:
+       MOZ_ASSERT_UNREACHABLE("Unsupported source type");
+       return nullptr;
