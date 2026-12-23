@@ -2,7 +2,7 @@ diff --git a/dom/media/systemservices/HeroAudioPipe.cpp b/dom/media/systemservic
 new file mode 100644
 --- /dev/null
 +++ b/dom/media/systemservices/HeroAudioPipe.cpp
-@@ -0,0 +1,242 @@
+@@ -0,0 +1,307 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -11,7 +11,9 @@ new file mode 100644
 +
 +#include <algorithm>
 +#include <cstring>
++#include <utility>
 +
++#include "CamerasChild.h"
 +#include "MaskConfig.hpp"
 +#include "mozilla/RefPtr.h"
 +#include "mozilla/fallible.h"
@@ -31,6 +33,16 @@ new file mode 100644
 +// Keep at most two seconds buffered so a stalled graph cannot grow memory forever.
 +constexpr size_t kMaxBufferedSamples = 96000;
 +constexpr uint32_t kMaxChunkBytes = 16384;
++
++Mutex& ActiveMutex() {
++  static Mutex* mutex = new Mutex("HeroAudioPipe::sActiveMutex");
++  return *mutex;
++}
++
++RefPtr<HeroAudioPipe>& ActivePipe() {
++  static RefPtr<HeroAudioPipe>* active = new RefPtr<HeroAudioPipe>();
++  return *active;
++}
 +
 +}  // namespace
 +
@@ -62,6 +74,130 @@ new file mode 100644
 +  const uint32_t channels =
 +      MaskConfig::GetUint32("camera.audioChannels").value_or(kDefaultChannels);
 +  return channels ? channels : kDefaultChannels;
++}
++
++HeroAudioPipe::HeroAudioPipe() = default;
++
++HeroAudioPipe::~HeroAudioPipe() { Stop(); }
++
++void HeroAudioPipe::Start() {
++#ifdef XP_WIN
++  {
++    MutexAutoLock lock(ActiveMutex());
++    ActivePipe() = this;
++  }
++  const int result = camera::GetChildAndCall(
++      &camera::CamerasChild::StartHeroAudio, SampleRate(), Channels());
++  if (result != camera::kSuccess) {
++    MutexAutoLock lock(ActiveMutex());
++    if (ActivePipe() == this) {
++      ActivePipe() = nullptr;
++    }
++  }
++#endif
++}
++
++void HeroAudioPipe::Stop() {
++#ifdef XP_WIN
++  bool release = false;
++  {
++    MutexAutoLock lock(ActiveMutex());
++    if (ActivePipe() == this) {
++      ActivePipe() = nullptr;
++      release = true;
++    }
++  }
++  if (release) {
++    (void)camera::GetChildAndCall(&camera::CamerasChild::StopHeroAudio);
++  }
++#endif
++}
++
++void HeroAudioPipe::ReadSamples(int16_t* aOut, size_t aCount) {
++  if (!aOut || aCount == 0) {
++    return;
++  }
++  size_t copied = 0;
++  {
++    MutexAutoLock lock(mMutex);
++    copied = std::min(aCount, mSamples.Length());
++    if (copied > 0) {
++      memcpy(aOut, mSamples.Elements(), copied * sizeof(int16_t));
++      mSamples.RemoveElementsAt(0, copied);
++    }
++  }
++  if (copied < aCount) {
++    memset(aOut + copied, 0, (aCount - copied) * sizeof(int16_t));
++  }
++}
++
++/*static*/ void HeroAudioPipe::DeliverSamples(const uint8_t* aData,
++                                              size_t aLength) {
++  if (!aData || aLength < sizeof(int16_t)) {
++    return;
++  }
++  RefPtr<HeroAudioPipe> target;
++  {
++    MutexAutoLock lock(ActiveMutex());
++    target = ActivePipe();
++  }
++  if (!target) {
++    return;
++  }
++  const size_t count = aLength / sizeof(int16_t);
++  nsTArray<int16_t> samples;
++  if (!samples.SetLength(count, fallible)) {
++    return;
++  }
++  memcpy(samples.Elements(), aData, count * sizeof(int16_t));
++  MutexAutoLock lock(target->mMutex);
++  if (target->mSamples.Length() + samples.Length() > kMaxBufferedSamples) {
++    size_t drop = target->mSamples.Length() + samples.Length() -
++                  kMaxBufferedSamples;
++    if (drop > target->mSamples.Length()) {
++      target->mSamples.Clear();
++    } else {
++      target->mSamples.RemoveElementsAt(0, drop);
++    }
++  }
++  (void)target->mSamples.AppendElements(samples.Elements(), samples.Length());
++}
++
++HeroAudioReader::HeroAudioReader(uint32_t aSampleRate, uint32_t aChannels,
++                                 uint16_t aPort, Sink aSink)
++    : mSampleRate(aSampleRate),
++      mChannels(aChannels),
++      mPort(aPort),
++      mSink(std::move(aSink)) {}
++
++HeroAudioReader::~HeroAudioReader() { Stop(); }
++
++void HeroAudioReader::Start() {
++#ifdef XP_WIN
++  if (mThread) {
++    return;
++  }
++  mStop = false;
++  AddRef();
++  mThread = PR_CreateThread(PR_USER_THREAD, &HeroAudioReader::ReadLoopTrampoline,
++                            this, PR_PRIORITY_NORMAL, PR_LOCAL_THREAD,
++                            PR_JOINABLE_THREAD, 0);
++  if (!mThread) {
++    Release();
++  }
++#endif
++}
++
++void HeroAudioReader::Stop() {
++#ifdef XP_WIN
++  mStop = true;
++  if (mThread) {
++    if (mThread != PR_GetCurrentThread()) {
++      PR_JoinThread(mThread);
++    }
++    mThread = nullptr;
++  }
++#endif
 +}
 +
 +#ifdef XP_WIN
@@ -103,78 +239,19 @@ new file mode 100644
 +}
 +
 +}  // namespace
-+#endif
 +
-+HeroAudioPipe::HeroAudioPipe()
-+#ifdef XP_WIN
-+    : mPort(Port())
-+#endif
-+{
-+}
-+
-+HeroAudioPipe::~HeroAudioPipe() { Stop(); }
-+
-+void HeroAudioPipe::Start() {
-+#ifdef XP_WIN
-+  if (mThread) {
-+    return;
-+  }
-+  mStop = false;
-+  AddRef();
-+  mThread = PR_CreateThread(PR_USER_THREAD, &HeroAudioPipe::ReadLoopTrampoline,
-+                            this, PR_PRIORITY_NORMAL, PR_LOCAL_THREAD,
-+                            PR_JOINABLE_THREAD, 0);
-+  if (!mThread) {
-+    Release();
-+  }
-+#endif
-+}
-+
-+void HeroAudioPipe::Stop() {
-+#ifdef XP_WIN
-+  mStop = true;
-+  if (mThread) {
-+    if (mThread != PR_GetCurrentThread()) {
-+      PR_JoinThread(mThread);
-+    }
-+    mThread = nullptr;
-+  }
-+#endif
-+}
-+
-+void HeroAudioPipe::ReadSamples(int16_t* aOut, size_t aCount) {
-+  if (!aOut || aCount == 0) {
-+    return;
-+  }
-+  size_t copied = 0;
-+  {
-+    MutexAutoLock lock(mMutex);
-+    copied = std::min(aCount, mSamples.Length());
-+    if (copied > 0) {
-+      memcpy(aOut, mSamples.Elements(), copied * sizeof(int16_t));
-+      mSamples.RemoveElementsAt(0, copied);
-+    }
-+  }
-+  if (copied < aCount) {
-+    memset(aOut + copied, 0, (aCount - copied) * sizeof(int16_t));
-+  }
-+}
-+
-+#ifdef XP_WIN
-+/*static*/ void HeroAudioPipe::ReadLoopTrampoline(void* aArg) {
-+  HeroAudioPipe* self = static_cast<HeroAudioPipe*>(aArg);
++/*static*/ void HeroAudioReader::ReadLoopTrampoline(void* aArg) {
++  HeroAudioReader* self = static_cast<HeroAudioReader*>(aArg);
 +  self->ReadLoop();
 +  self->Release();
 +}
 +
-+void HeroAudioPipe::ReadLoop() {
++void HeroAudioReader::ReadLoop() {
 +  WSADATA wsa;
 +  if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
 +    return;
 +  }
-+  const uint32_t expectedRate = SampleRate();
-+  const uint32_t expectedChannels = Channels();
-+  nsTArray<int16_t> chunk;
++  nsTArray<uint8_t> bytes;
 +
 +  while (!mStop && mPort != 0) {
 +    SOCKET sock = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
@@ -207,30 +284,18 @@ new file mode 100644
 +      const uint32_t rate = LittleEndian32(header + 4);
 +      const uint32_t channels = LittleEndian32(header + 8);
 +      const uint32_t dataLength = LittleEndian32(header + 12);
-+      if (rate != expectedRate || channels != expectedChannels ||
-+          dataLength == 0 || (dataLength & 1) ||
-+          dataLength > kMaxChunkBytes) {
++      if (rate != mSampleRate || channels != mChannels || dataLength == 0 ||
++          (dataLength & 1) || dataLength > kMaxChunkBytes) {
 +        break;
 +      }
-+      const size_t sampleCount = dataLength / sizeof(int16_t);
-+      if (!chunk.SetLength(sampleCount, fallible)) {
++      if (!bytes.SetLength(dataLength, fallible)) {
 +        break;
 +      }
-+      if (!ReadExact(sock, reinterpret_cast<uint8_t*>(chunk.Elements()),
-+                     dataLength, mStop)) {
++      if (!ReadExact(sock, bytes.Elements(), dataLength, mStop)) {
 +        break;
 +      }
-+      {
-+        MutexAutoLock lock(mMutex);
-+        if (mSamples.Length() + chunk.Length() > kMaxBufferedSamples) {
-+          size_t drop = mSamples.Length() + chunk.Length() - kMaxBufferedSamples;
-+          if (drop > mSamples.Length()) {
-+            mSamples.Clear();
-+          } else {
-+            mSamples.RemoveElementsAt(0, drop);
-+          }
-+        }
-+        (void)mSamples.AppendElements(chunk.Elements(), chunk.Length());
++      if (mSink) {
++        mSink(nsTArray<uint8_t>(bytes));
 +      }
 +    }
 +    closesocket(sock);
@@ -249,13 +314,15 @@ diff --git a/dom/media/systemservices/HeroAudioPipe.h b/dom/media/systemservices
 new file mode 100644
 --- /dev/null
 +++ b/dom/media/systemservices/HeroAudioPipe.h
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,94 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
 +
 +#ifndef DOM_MEDIA_SYSTEMSERVICES_HEROAUDIOPIPE_H_
 +#define DOM_MEDIA_SYSTEMSERVICES_HEROAUDIOPIPE_H_
++
++#include <functional>
 +
 +#include "mozilla/Mutex.h"
 +#include "mozilla/ThreadSafety.h"
@@ -270,14 +337,11 @@ new file mode 100644
 +namespace mozilla {
 +
 +/**
-+ * The launcher's microphone for a Hero Browser profile: a loopback TCP stream
-+ * carrying 48 kHz mono signed-16-bit PCM chunks. A reader thread fills a
-+ * bounded buffer; MediaEngineFakeAudioSource pulls it on the media graph
-+ * thread and falls back to silence when the buffer has no data. The host's
-+ * real microphone is never read while this pipe is served.
-+ *
-+ * Loopback sockets are used rather than a named pipe because this code runs
-+ * in the sandboxed content process, which cannot open the launcher's pipes.
++ * The content process's microphone for a Hero Browser profile. PCM arrives
++ * from the parent process (which reads the launcher's loopback stream, since
++ * the content sandbox cannot open sockets) through PCameras. A bounded buffer
++ * absorbs timing differences; MediaEngineFakeAudioSource pulls it on the media
++ * graph thread and falls back to silence when no samples are buffered.
 + */
 +class HeroAudioPipe {
 + public:
@@ -292,44 +356,265 @@ new file mode 100644
 +
 +  HeroAudioPipe();
 +
-+  /// Opens the stream and starts reading chunks.
++  /// Asks the parent process to start forwarding microphone samples.
 +  void Start();
-+  /// Stops the reader. Safe to call more than once.
++  /// Stops the forwarding and drops this pipe from the receiver. Safe to call
++  /// more than once.
 +  void Stop();
 +
 +  /// Fills `aOut` with `aCount` mono samples. Available samples are copied and
 +  /// the rest is silence, so a fast consumer never starves the track.
 +  void ReadSamples(int16_t* aOut, size_t aCount);
 +
++  /// Called in the content process when the parent delivers a PCM chunk.
++  static void DeliverSamples(const uint8_t* aData, size_t aLength);
++
 + private:
 +  ~HeroAudioPipe();
-+
-+#ifdef XP_WIN
-+  static void ReadLoopTrampoline(void* aArg);
-+  void ReadLoop();
-+  const uint16_t mPort;
-+  std::atomic<bool> mStop{false};
-+  PRThread* mThread = nullptr;
-+#endif
 +
 +  Mutex mMutex{"HeroAudioPipe::mMutex"};
 +  nsTArray<int16_t> mSamples MOZ_GUARDED_BY(mMutex);
 +};
 +
++/**
++ * The parent process's side of the microphone: reads the launcher's loopback
++ * stream and hands PCM chunks to the profile's content process.
++ */
++class HeroAudioReader {
++ public:
++  NS_INLINE_DECL_THREADSAFE_REFCOUNTING(HeroAudioReader)
++
++  using Sink = std::function<void(nsTArray<uint8_t>&&)>;
++
++  HeroAudioReader(uint32_t aSampleRate, uint32_t aChannels, uint16_t aPort,
++                  Sink aSink);
++  ~HeroAudioReader();
++
++  void Start();
++  void Stop();
++
++ private:
++#ifdef XP_WIN
++  static void ReadLoopTrampoline(void* aArg);
++  void ReadLoop();
++  std::atomic<bool> mStop{false};
++  PRThread* mThread = nullptr;
++#endif
++  const uint32_t mSampleRate;
++  const uint32_t mChannels;
++  const uint16_t mPort;
++  Sink mSink;
++};
++
 +}  // namespace mozilla
 +
 +#endif  // DOM_MEDIA_SYSTEMSERVICES_HEROAUDIOPIPE_H_
-diff --git a/dom/media/systemservices/moz.build b/dom/media/systemservices/moz.build
---- a/dom/media/systemservices/moz.build
-+++ b/dom/media/systemservices/moz.build
-@@ -110,6 +110,7 @@
- ]
- SOURCES += [
-     "FakeVideoSource.cpp",
-+    "HeroAudioPipe.cpp",
-     "HeroCameraPipe.cpp",
- ]
+diff --git a/dom/media/systemservices/PCameras.ipdl b/dom/media/systemservices/PCameras.ipdl
+--- a/dom/media/systemservices/PCameras.ipdl
++++ b/dom/media/systemservices/PCameras.ipdl
+@@ -72,6 +72,8 @@
+   async CaptureEnded(int[] streamIds);
+   // transfers ownership of |buffer| from parent to child
+   async DeliverFrame(int captureId, int[] streamIds, Shmem buffer, VideoFrameProperties props);
++  // Hero Browser: one PCM chunk from the launcher's virtual microphone.
++  async DeliverHeroAudio(uint8_t[] samples);
+   async DeviceChange();
+   async ReplyNumberOfCaptureDevices(int deviceCount);
+   async ReplyNumberOfCapabilities(int capabilityCount);
+@@ -103,6 +105,11 @@
+   // transfers frame back
+   async ReleaseFrame(int captureId, Shmem s);
  
++  // Hero Browser: the launcher's virtual microphone is read in the parent
++  // process, since the content sandbox cannot open its socket.
++  async StartHeroAudio(uint32_t sampleRate, uint32_t channels);
++  async StopHeroAudio();
++
+   // setup camera engine
+   async EnsureInitialized(CaptureEngine engine);
+ };
+diff --git a/dom/media/systemservices/CamerasParent.h b/dom/media/systemservices/CamerasParent.h
+--- a/dom/media/systemservices/CamerasParent.h
++++ b/dom/media/systemservices/CamerasParent.h
+@@ -8,6 +8,7 @@
+ #include "api/video/video_sink_interface.h"
+ #include "modules/video_capture/video_capture.h"
+ #include "modules/video_capture/video_capture_defines.h"
++#include "HeroAudioPipe.h"
+ #include "mozilla/EventTargetCapability.h"
+ #include "mozilla/ShmemPool.h"
+ #include "mozilla/camera/PCamerasParent.h"
+@@ -210,6 +211,9 @@
+   mozilla::ipc::IPCResult RecvReleaseFrame(
+       const int& aCaptureId, mozilla::ipc::Shmem&& aShmem) override;
+   void ActorDestroy(ActorDestroyReason aWhy) override;
++  mozilla::ipc::IPCResult RecvStartHeroAudio(
++      const uint32_t& aSampleRate, const uint32_t& aChannels) override;
++  mozilla::ipc::IPCResult RecvStopHeroAudio() override;
+   mozilla::ipc::IPCResult RecvEnsureInitialized(
+       const CaptureEngine& aCapEngine) override;
+   mozilla::ipc::IPCResult RecvInvalidateDesktopCaptureDeviceCache(
+@@ -320,6 +324,9 @@
+   // only.
+   nsMainThreadPtrHandle<WebrtcLogSinkHandle> mLogHandle
+       MOZ_GUARDED_BY(sMainThreadCapability);
++
++  // Hero Browser: the launcher's virtual microphone reader, on PBackground.
++  RefPtr<HeroAudioReader> mHeroAudio MOZ_GUARDED_BY(mPBackgroundEventTarget);
+ };
+ 
+ }  // namespace mozilla::camera
+diff --git a/dom/media/systemservices/CamerasParent.cpp b/dom/media/systemservices/CamerasParent.cpp
+--- a/dom/media/systemservices/CamerasParent.cpp
++++ b/dom/media/systemservices/CamerasParent.cpp
+@@ -1011,6 +1011,65 @@
+             LOG("RecvNumberOfCaptureDevices: {}", nrDevices);
+             (void)SendReplyNumberOfCaptureDevices(nrDevices);
+           });
++  return IPC_OK();
++}
++
++ipc::IPCResult CamerasParent::RecvStartHeroAudio(
++    const uint32_t& aSampleRate, const uint32_t& aChannels) {
++  mPBackgroundEventTarget.AssertOnCurrentThread();
++  MOZ_ASSERT(!mDestroyed);
++
++  LOG_FUNCTION();
++
++  if (mHeroAudio) {
++    mHeroAudio->Stop();
++    mHeroAudio = nullptr;
++  }
++  const uint16_t port = HeroAudioPipe::Port();
++  if (!HeroAudioPipe::Served() || aSampleRate == 0 || aChannels == 0 || !port) {
++    if (!mDestroyed) {
++      (void)SendReplyFailure();
++    }
++    return IPC_OK();
++  }
++
++  nsCOMPtr<nsISerialEventTarget> target = mPBackgroundEventTarget.GetEventTarget();
++  RefPtr<HeroAudioReader> reader = new HeroAudioReader(
++      aSampleRate, aChannels, port,
++      [self = RefPtr(this), target](nsTArray<uint8_t>&& aSamples) {
++        nsTArray<uint8_t> samples(std::move(aSamples));
++        (void)target->Dispatch(
++            NS_NewRunnableFunction(
++                "CamerasParent::DeliverHeroAudio",
++                [self, samples = std::move(samples)]() mutable {
++                  if (self->mDestroyed) {
++                    return;
++                  }
++                  (void)self->SendDeliverHeroAudio(std::move(samples));
++                }),
++            NS_DISPATCH_NORMAL);
++      });
++  mHeroAudio = reader;
++  mHeroAudio->Start();
++  if (!mDestroyed) {
++    (void)SendReplySuccess();
++  }
++  return IPC_OK();
++}
++
++ipc::IPCResult CamerasParent::RecvStopHeroAudio() {
++  mPBackgroundEventTarget.AssertOnCurrentThread();
++  MOZ_ASSERT(!mDestroyed);
++
++  LOG_FUNCTION();
++
++  if (mHeroAudio) {
++    mHeroAudio->Stop();
++    mHeroAudio = nullptr;
++  }
++  if (!mDestroyed) {
++    (void)SendReplySuccess();
++  }
+   return IPC_OK();
+ }
+ 
+@@ -1691,6 +1750,10 @@
+   // We don't want to receive callbacks or anything if we can't
+   // forward them anymore anyway.
+   mDestroyed = true;
++  if (mHeroAudio) {
++    mHeroAudio->Stop();
++    mHeroAudio = nullptr;
++  }
+   // We don't need to listen for shutdown any longer. Disconnect the request.
+   // This breaks the reference cycle between CamerasParent and the shutdown
+   // promise's Then handler.
+diff --git a/dom/media/systemservices/CamerasChild.h b/dom/media/systemservices/CamerasChild.h
+--- a/dom/media/systemservices/CamerasChild.h
++++ b/dom/media/systemservices/CamerasChild.h
+@@ -152,6 +152,8 @@
+       const int& aCaptureId, nsTArray<int>&& aStreamIds,
+       mozilla::ipc::Shmem&& aShmem,
+       const VideoFrameProperties& aProps) override;
++  mozilla::ipc::IPCResult RecvDeliverHeroAudio(
++      nsTArray<uint8_t>&& aSamples) override;
+ 
+   mozilla::ipc::IPCResult RecvDeviceChange() override;
+ 
+@@ -195,6 +197,8 @@
+                        const unsigned int unique_idUTF8Length, bool* scary);
+   int EnsureInitialized(CaptureEngine aCapEngine);
+   int InvalidateDesktopCaptureDeviceCache(CaptureEngine aCapEngine);
++  int StartHeroAudio(uint32_t aSampleRate, uint32_t aChannels);
++  int StopHeroAudio();
+ 
+   template <typename This>
+   int ConnectDeviceListChangeListener(MediaEventListener* aListener,
+diff --git a/dom/media/systemservices/CamerasChild.cpp b/dom/media/systemservices/CamerasChild.cpp
+--- a/dom/media/systemservices/CamerasChild.cpp
++++ b/dom/media/systemservices/CamerasChild.cpp
+@@ -6,6 +6,7 @@
+ 
+ #undef FF
+ 
++#include "HeroAudioPipe.h"
+ #include "MediaUtils.h"
+ #include "mozilla/Assertions.h"
+ #include "mozilla/Logging.h"
+@@ -262,6 +263,25 @@
+   return dispatcher.ReturnValue();
+ }
+ 
++int CamerasChild::StartHeroAudio(uint32_t aSampleRate, uint32_t aChannels) {
++  nsCOMPtr<nsIRunnable> runnable =
++      mozilla::NewRunnableMethod<uint32_t, uint32_t>(
++          "camera::PCamerasChild::SendStartHeroAudio", this,
++          &CamerasChild::SendStartHeroAudio, aSampleRate, aChannels);
++  LockAndDispatch<> dispatcher(this, __func__, runnable, kError, kIpcError,
++                               kSuccess);
++  return dispatcher.ReturnValue();
++}
++
++int CamerasChild::StopHeroAudio() {
++  nsCOMPtr<nsIRunnable> runnable = mozilla::NewRunnableMethod(
++      "camera::PCamerasChild::SendStopHeroAudio", this,
++      &CamerasChild::SendStopHeroAudio);
++  LockAndDispatch<> dispatcher(this, __func__, runnable, kError, kIpcError,
++                               kSuccess);
++  return dispatcher.ReturnValue();
++}
++
+ int CamerasChild::GetCaptureCapability(
+     CaptureEngine aCapEngine, const char* unique_idUTF8,
+     const unsigned int capability_number,
+@@ -555,6 +575,12 @@
+   return IPC_OK();
+ }
+ 
++mozilla::ipc::IPCResult CamerasChild::RecvDeliverHeroAudio(
++    nsTArray<uint8_t>&& aSamples) {
++  HeroAudioPipe::DeliverSamples(aSamples.Elements(), aSamples.Length());
++  return IPC_OK();
++}
++
+ mozilla::ipc::IPCResult CamerasChild::RecvDeviceChange() {
+   mDeviceListChangeEvent.Notify();
+   return IPC_OK();
 diff --git a/dom/media/webrtc/MediaEngineFake.cpp b/dom/media/webrtc/MediaEngineFake.cpp
 --- a/dom/media/webrtc/MediaEngineFake.cpp
 +++ b/dom/media/webrtc/MediaEngineFake.cpp
