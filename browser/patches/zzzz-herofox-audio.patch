@@ -437,14 +437,14 @@ diff --git a/dom/media/systemservices/PCameras.ipdl b/dom/media/systemservices/P
 diff --git a/dom/media/systemservices/CamerasParent.h b/dom/media/systemservices/CamerasParent.h
 --- a/dom/media/systemservices/CamerasParent.h
 +++ b/dom/media/systemservices/CamerasParent.h
-@@ -8,6 +8,7 @@
- #include "api/video/video_sink_interface.h"
- #include "modules/video_capture/video_capture.h"
- #include "modules/video_capture/video_capture_defines.h"
-+#include "HeroAudioPipe.h"
- #include "mozilla/EventTargetCapability.h"
- #include "mozilla/ShmemPool.h"
- #include "mozilla/camera/PCamerasParent.h"
+@@ -20,6 +20,7 @@
+ 
+ namespace mozilla {
+ class DesktopCaptureInterface;
++class HeroAudioReader;
+ class VideoCaptureFactory;
+ }  // namespace mozilla
+ 
 @@ -210,6 +211,9 @@
    mozilla::ipc::IPCResult RecvReleaseFrame(
        const int& aCaptureId, mozilla::ipc::Shmem&& aShmem) override;
@@ -468,7 +468,15 @@ diff --git a/dom/media/systemservices/CamerasParent.h b/dom/media/systemservices
 diff --git a/dom/media/systemservices/CamerasParent.cpp b/dom/media/systemservices/CamerasParent.cpp
 --- a/dom/media/systemservices/CamerasParent.cpp
 +++ b/dom/media/systemservices/CamerasParent.cpp
-@@ -1011,6 +1011,65 @@
+@@ -7,6 +7,7 @@
+ #include <algorithm>
+ 
+ #include "CamerasTypes.h"
++#include "HeroAudioPipe.h"
+ #include "MediaEngineSource.h"
+ #include "PerformanceRecorder.h"
+ #include "VideoEngine.h"
+@@ -1011,6 +1012,65 @@
              LOG("RecvNumberOfCaptureDevices: {}", nrDevices);
              (void)SendReplyNumberOfCaptureDevices(nrDevices);
            });
@@ -534,7 +542,7 @@ diff --git a/dom/media/systemservices/CamerasParent.cpp b/dom/media/systemservic
    return IPC_OK();
  }
  
-@@ -1691,6 +1750,10 @@
+@@ -1691,6 +1751,10 @@
    // We don't want to receive callbacks or anything if we can't
    // forward them anymore anyway.
    mDestroyed = true;
