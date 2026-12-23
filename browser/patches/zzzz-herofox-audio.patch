@@ -314,7 +314,7 @@ diff --git a/dom/media/systemservices/HeroAudioPipe.h b/dom/media/systemservices
 new file mode 100644
 --- /dev/null
 +++ b/dom/media/systemservices/HeroAudioPipe.h
-@@ -0,0 +1,94 @@
+@@ -0,0 +1,95 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -388,12 +388,13 @@ new file mode 100644
 +
 +  HeroAudioReader(uint32_t aSampleRate, uint32_t aChannels, uint16_t aPort,
 +                  Sink aSink);
-+  ~HeroAudioReader();
 +
 +  void Start();
 +  void Stop();
 +
 + private:
++  ~HeroAudioReader();
++
 +#ifdef XP_WIN
 +  static void ReadLoopTrampoline(void* aArg);
 +  void ReadLoop();
