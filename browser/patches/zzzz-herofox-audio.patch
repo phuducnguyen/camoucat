@@ -410,6 +410,17 @@ new file mode 100644
 +}  // namespace mozilla
 +
 +#endif  // DOM_MEDIA_SYSTEMSERVICES_HEROAUDIOPIPE_H_
+diff --git a/dom/media/systemservices/moz.build b/dom/media/systemservices/moz.build
+--- a/dom/media/systemservices/moz.build
++++ b/dom/media/systemservices/moz.build
+@@ -110,6 +110,7 @@
+ ]
+ SOURCES += [
+     "FakeVideoSource.cpp",
++    "HeroAudioPipe.cpp",
+     "HeroCameraPipe.cpp",
+ ]
+ 
 diff --git a/dom/media/systemservices/PCameras.ipdl b/dom/media/systemservices/PCameras.ipdl
 --- a/dom/media/systemservices/PCameras.ipdl
 +++ b/dom/media/systemservices/PCameras.ipdl
