@@ -2,7 +2,7 @@ diff --git a/dom/media/systemservices/HeroAudioPipe.cpp b/dom/media/systemservic
 new file mode 100644
 --- /dev/null
 +++ b/dom/media/systemservices/HeroAudioPipe.cpp
-@@ -0,0 +1,307 @@
+@@ -0,0 +1,312 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
@@ -295,7 +295,12 @@ new file mode 100644
 +        break;
 +      }
 +      if (mSink) {
-+        mSink(nsTArray<uint8_t>(bytes));
++        nsTArray<uint8_t> payload;
++        if (!payload.SetLength(dataLength, fallible)) {
++          break;
++        }
++        memcpy(payload.Elements(), bytes.Elements(), dataLength);
++        mSink(std::move(payload));
 +      }
 +    }
 +    closesocket(sock);
